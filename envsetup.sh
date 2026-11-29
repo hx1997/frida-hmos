@@ -1,6 +1,6 @@
 export OHOS_SDK=/home/neo/hmos-sdk/sdk/default/openharmony
-export CC="${OHOS_SDK}/native/llvm/bin/clang --target=x86_64-linux-ohos"
-export CXX="${OHOS_SDK}/native/llvm/bin/clang++ --target=x86_64-linux-ohos"
+export CC="${OHOS_SDK}/native/llvm/bin/clang --target=aarch64-linux-ohos"
+export CXX="${OHOS_SDK}/native/llvm/bin/clang++ --target=aarch64-linux-ohos"
 export AS=${OHOS_SDK}/native/llvm/bin/llvm-as
 export AR=${OHOS_SDK}/native/llvm/bin/llvm-ar
 export LD=${OHOS_SDK}/native/llvm/bin/ld.lld
