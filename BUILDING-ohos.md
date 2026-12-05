@@ -2,14 +2,7 @@
 
 [English](BUILDING-ohos.md) | [简体中文](BUILDING-ohos.zh-CN.md)
 
-This fork targets HarmonyOS / OpenHarmony emulator images and devices. On top of
-upstream it carries three changes:
-
-- **frida-core** — waits for musl TLS before injecting on `spawn`, so
-  `pthread_create()` no longer faults on the stack-guard read when the ELF
-  interpreter is also the C library (`ld-musl-*.so.1`).
-- **frida-gum** — QuickJS is the default JavaScript runtime; V8 is disabled.
-- **envsetup.sh** — `OHOS_ARCH` selects the target architecture.
+This branch targets HarmonyOS / OpenHarmony emulator images and devices.
 
 ## Prerequisites
 
@@ -20,7 +13,6 @@ upstream it carries three changes:
 | Node.js >= 18 | Required at configure/build time; the system default is often too old. |
 | Python 3.8+ | Runs the bundled Meson from `releng/`. |
 | ~4 GB free disk + network | `deps/` receives roughly 1.3 GB of prebuilt toolchain and SDK bundles on first configure. |
-| Access to this repository and its submodule forks | Both forks are private; anonymous cloning is not possible. |
 
 ## Branch
 
@@ -130,12 +122,4 @@ frida -H 127.0.0.1:37052 -f com.example.app --runtime qjs -l agent.js
 | `Need Node.js >= 18.0.0 to process JavaScript code at build time` | Put a Node >= 18 first in `PATH`. |
 | `ERROR: Unknown options: "v8"` | The option is subproject-scoped: `-Dfrida-gum:v8=disabled` / `=enabled`. |
 | `undefined symbol: std::__cxx11...` or `std::__n1...` at agent link | V8 is enabled; keep it disabled. |
-| `git submodule failed to init` | No access to the private forks, or HTTPS credentials were not provided. |
 | `./envsetup.sh: No such file or directory` | Wrong branch; check out `frida-hmos/17.2.11`. |
-
-## Where the fork's changes live
-
-- `subprojects/frida-core/src/linux/frida-helper-backend.vala` — the spawn-time
-  TLS wait (`InjectSession.wait_for_musl_tls`).
-- `subprojects/frida-gum/meson.options` — `v8` defaults to `disabled`.
-- `envsetup.sh` — `OHOS_ARCH` selection for `aarch64` / `x86_64` / `arm`.

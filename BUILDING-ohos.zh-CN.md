@@ -2,12 +2,7 @@
 
 [English](BUILDING-ohos.md) | [简体中文](BUILDING-ohos.zh-CN.md)
 
-本分支面向 HarmonyOS / OpenHarmony 的模拟器镜像与真机。相对上游额外包含三处改动：
-
-- **frida-core** — `spawn` 注入前先等待 musl TLS 就绪。当 ELF 解释器同时充当 C 库
-  （`ld-musl-*.so.1`）时，这样可避免 `pthread_create()` 读取栈保护字而崩溃。
-- **frida-gum** — 默认 JavaScript 运行时为 QuickJS，V8 默认关闭。
-- **envsetup.sh** — 通过 `OHOS_ARCH` 选择目标架构。
+本分支面向 HarmonyOS / OpenHarmony 的模拟器镜像与真机。
 
 ## 前置条件
 
@@ -18,7 +13,6 @@
 | Node.js >= 18 | configure/build 阶段需要；系统自带的版本通常过旧。 |
 | Python 3.8+ | 用于运行 `releng/` 内置的 Meson。 |
 | 约 4 GB 空闲磁盘 + 网络 | 首次 configure 会向 `deps/` 下载约 1.3 GB 的预编译工具链与 SDK。 |
-| 本仓库及子模块 fork 的访问权限 | 两个 fork 均为私有，无法匿名克隆。 |
 
 ## 分支
 
@@ -124,12 +118,4 @@ frida -H 127.0.0.1:37052 -f com.example.app --runtime qjs -l agent.js
 | `Need Node.js >= 18.0.0 to process JavaScript code at build time` | 把 Node >= 18 放到 `PATH` 最前面。 |
 | `ERROR: Unknown options: "v8"` | 该选项是子项目级的：用 `-Dfrida-gum:v8=disabled` / `=enabled`。 |
 | 链接 agent 时报 `undefined symbol: std::__cxx11...` 或 `std::__n1...` | V8 被打开了；保持关闭。 |
-| `git submodule failed to init` | 没有私有 fork 的访问权限，或未提供 HTTPS 凭据。 |
 | `./envsetup.sh: No such file or directory` | 分支不对；请检出 `frida-hmos/17.2.11`。 |
-
-## 本分支改动位置
-
-- `subprojects/frida-core/src/linux/frida-helper-backend.vala` — spawn 阶段的
-  TLS 等待（`InjectSession.wait_for_musl_tls`）。
-- `subprojects/frida-gum/meson.options` — `v8` 默认值改为 `disabled`。
-- `envsetup.sh` — 支持 `aarch64` / `x86_64` / `arm` 的架构选择。
