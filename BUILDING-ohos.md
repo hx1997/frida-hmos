@@ -1,5 +1,7 @@
 # Building Frida for OpenHarmony (OHOS)
 
+[English](BUILDING-ohos.md) | [简体中文](BUILDING-ohos.zh-CN.md)
+
 This fork targets HarmonyOS / OpenHarmony emulator images and devices. On top of
 upstream it carries three changes:
 
