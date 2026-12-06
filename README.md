@@ -1,3 +1,6 @@
+> **OpenHarmony builds:** see [BUILDING-ohos.md](BUILDING-ohos.md).
+> **OpenHarmony 构建：** 中文步骤见 [BUILDING-ohos.zh-CN.md](BUILDING-ohos.zh-CN.md)。
+
 # Frida
 
 Dynamic instrumentation toolkit for developers, reverse-engineers, and security
