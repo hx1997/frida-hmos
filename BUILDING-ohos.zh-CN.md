@@ -34,16 +34,18 @@ git submodule update --init --recursive
 
 ## 2. 选择目标架构与工具链
 
-打开 `envsetup.sh`，把 `OHOS_SDK` 改成你的 SDK 路径，然后：
+设置 SDK 路径与目标架构，然后加载环境：
 
 ```sh
-export OHOS_ARCH=x86_64     # 模拟器镜像用 x86_64，真机用 aarch64
+export OHOS_ARCH=x86_64      # 模拟器镜像用 x86_64，真机用 aarch64
+export OHOS_SDK=/path/to/sdk/default/openharmony
 source ./envsetup.sh
-echo "$CC"                  # .../clang --target=x86_64-linux-ohos
+echo "$CC"                   # .../clang --target=x86_64-linux-ohos
 ```
 
-`envsetup.sh` 会为所选架构导出 `CC`、`CXX`、`CFLAGS`、`CXXFLAGS`
-（其中包含 `-D__MUSL__=1`）以及各 LLVM binutils。
+`OHOS_SDK` 必须包含 `native/llvm`，否则 `envsetup.sh` 会直接报错退出。
+它会为所选架构导出 `CC`、`CXX`、`CFLAGS`、`CXXFLAGS`（其中包含 `-D__MUSL__=1`）
+以及各 LLVM binutils。
 
 ## 3. 配置
 
@@ -53,9 +55,6 @@ export PATH=/path/to/node18/bin:$PATH
 ./configure --host=linux-x86_64-musl      # aarch64 用：--host=linux-arm64-musl
 ```
 
-- 必须使用 **`-musl`** 主机名。`--host=linux-x86_64-ohos` 会失败，因为上游依赖服务器
-  并没有 `sdk-linux-x86_64-ohos` 这个 bundle；改用 musl SDK 配合
-  `envsetup.sh` 里的 OHOS clang，产出的仍是面向 OHOS 的二进制。
 - 首次运行会把工具链与 SDK 下载到 `deps/`，之后再复用。
 - 交叉文件（`build/frida-linux-<arch>-musl.txt`）会自动生成，无需手写。
 
@@ -114,7 +113,7 @@ frida -H 127.0.0.1:37052 -f com.example.app --runtime qjs -l agent.js
 
 | 现象 | 原因 / 解决办法 |
 | --- | --- |
-| `Unable to download SDK: missing bundle at .../sdk-linux-x86_64-ohos.tar.xz` | 改用 `--host=linux-x86_64-musl`（或 `linux-arm64-musl`）。 |
+| `envsetup: OHOS_SDK does not point at an OpenHarmony Native SDK` | 把 `OHOS_SDK` 指向包含 `native/llvm` 的 SDK 根目录。 |
 | `Need Node.js >= 18.0.0 to process JavaScript code at build time` | 把 Node >= 18 放到 `PATH` 最前面。 |
 | `ERROR: Unknown options: "v8"` | 该选项是子项目级的：用 `-Dfrida-gum:v8=disabled` / `=enabled`。 |
 | 链接 agent 时报 `undefined symbol: std::__cxx11...` 或 `std::__n1...` | V8 被打开了；保持关闭。 |

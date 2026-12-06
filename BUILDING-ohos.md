@@ -34,15 +34,17 @@ git submodule update --init --recursive
 
 ## 2. Select the target architecture and toolchain
 
-Open `envsetup.sh` and set `OHOS_SDK` to your SDK installation, then:
+Set the SDK location and the target architecture, then source the environment:
 
 ```sh
-export OHOS_ARCH=x86_64     # x86_64 for emulator images, aarch64 for devices
+export OHOS_ARCH=x86_64      # x86_64 for emulator images, aarch64 for devices
+export OHOS_SDK=/path/to/sdk/default/openharmony
 source ./envsetup.sh
-echo "$CC"                  # .../clang --target=x86_64-linux-ohos
+echo "$CC"                   # .../clang --target=x86_64-linux-ohos
 ```
 
-`envsetup.sh` exports `CC`, `CXX`, `CFLAGS`, `CXXFLAGS` (including `-D__MUSL__=1`)
+`OHOS_SDK` must contain `native/llvm`; `envsetup.sh` stops with a clear message
+otherwise. It exports `CC`, `CXX`, `CFLAGS`, `CXXFLAGS` (including `-D__MUSL__=1`)
 and the LLVM binutils for the selected architecture.
 
 ## 3. Configure
@@ -53,9 +55,6 @@ export PATH=/path/to/node18/bin:$PATH
 ./configure --host=linux-x86_64-musl      # aarch64: --host=linux-arm64-musl
 ```
 
-- Use the **`-musl` host**. `--host=linux-x86_64-ohos` fails because upstream's
-  dependency server has no `sdk-linux-x86_64-ohos` bundle; the musl SDK combined
-  with the OHOS clang from `envsetup.sh` produces OHOS-targeted binaries.
 - The first run downloads the toolchain and SDK into `deps/` and reuses them
   afterwards.
 - The cross file (`build/frida-linux-<arch>-musl.txt`) is generated
@@ -118,7 +117,7 @@ frida -H 127.0.0.1:37052 -f com.example.app --runtime qjs -l agent.js
 
 | Symptom | Cause / fix |
 | --- | --- |
-| `Unable to download SDK: missing bundle at .../sdk-linux-x86_64-ohos.tar.xz` | Use `--host=linux-x86_64-musl` (or `linux-arm64-musl`). |
+| `envsetup: OHOS_SDK does not point at an OpenHarmony Native SDK` | Point `OHOS_SDK` at the SDK root that contains `native/llvm`. |
 | `Need Node.js >= 18.0.0 to process JavaScript code at build time` | Put a Node >= 18 first in `PATH`. |
 | `ERROR: Unknown options: "v8"` | The option is subproject-scoped: `-Dfrida-gum:v8=disabled` / `=enabled`. |
 | `undefined symbol: std::__cxx11...` or `std::__n1...` at agent link | V8 is enabled; keep it disabled. |
