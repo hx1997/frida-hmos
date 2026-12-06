@@ -21,7 +21,7 @@ Build from **`frida-hmos/17.2.11`**, which is the default branch.
 ## 1. Clone
 
 ```sh
-git clone -b frida-hmos/17.2.11 --recurse-submodules git@github.com:hx1997/frida-hmos.git
+git clone --recurse-submodules https://github.com/hx1997/frida-hmos.git
 cd frida-hmos
 ```
 
