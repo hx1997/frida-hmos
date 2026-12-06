@@ -16,8 +16,7 @@ This branch targets HarmonyOS / OpenHarmony emulator images and devices.
 
 ## Branch
 
-Use **`frida-hmos/17.2.11`**. The default branch (`main`) does not contain
-`envsetup.sh` or the submodule pins this build depends on.
+Build from **`frida-hmos/17.2.11`**, which is the default branch.
 
 ## 1. Clone
 
