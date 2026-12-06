@@ -21,15 +21,13 @@ Build from **`frida-hmos/17.2.11`**, which is the default branch.
 ## 1. Clone
 
 ```sh
-git clone --recurse-submodules https://github.com/hx1997/frida-hmos.git
+git clone --depth 1 https://github.com/hx1997/frida-hmos.git
 cd frida-hmos
 ```
 
-Cloned without submodules? Fetch them afterwards:
-
-```sh
-git submodule update --init --recursive
-```
+The three submodules needed for the build (`releng`, `frida-gum`, `frida-core`)
+are fetched automatically by `configure`; there is no need to initialise them
+by hand.
 
 ## 2. Select the target architecture and toolchain
 

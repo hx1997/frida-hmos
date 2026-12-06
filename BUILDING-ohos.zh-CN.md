@@ -21,15 +21,12 @@
 ## 1. 克隆
 
 ```sh
-git clone --recurse-submodules https://github.com/hx1997/frida-hmos.git
+git clone --depth 1 https://github.com/hx1997/frida-hmos.git
 cd frida-hmos
 ```
 
-如果之前克隆时漏了子模块，可事后补拉：
-
-```sh
-git submodule update --init --recursive
-```
+构建所需的三个子模块（`releng`、`frida-gum`、`frida-core`）会由 `configure`
+自动拉取，无需手动初始化。
 
 ## 2. 选择目标架构与工具链
 
