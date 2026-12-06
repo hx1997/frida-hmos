@@ -9,7 +9,7 @@
 | 项目 | 说明 |
 | --- | --- |
 | Linux x86_64 构建机 | 在 Ubuntu 22.04 上验证；可为两种 OHOS 架构交叉编译。 |
-| OpenHarmony Native SDK | 需要 `native/llvm`（clang 与 LLVM binutils）和 `native/sysroot`。请在 `envsetup.sh` 中把 `OHOS_SDK` 指向它。 |
+| OpenHarmony Native SDK | `OHOS_SDK` 指向 SDK 根目录即可，例如 `/path/to/sdk/default/openharmony`。 |
 | Node.js >= 18 | configure/build 阶段需要；系统自带的版本通常过旧。 |
 | Python 3.8+ | 用于运行 `releng/` 内置的 Meson。 |
 | 约 4 GB 空闲磁盘 + 网络 | 首次 configure 会向 `deps/` 下载约 1.3 GB 的预编译工具链与 SDK。 |

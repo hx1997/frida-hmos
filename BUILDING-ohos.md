@@ -9,7 +9,7 @@ This branch targets HarmonyOS / OpenHarmony emulator images and devices.
 | Requirement | Notes |
 | --- | --- |
 | Linux x86_64 build host | Tested on Ubuntu 22.04; cross-compiles for both OHOS architectures. |
-| OpenHarmony Native SDK | Needs `native/llvm` (clang + LLVM binutils) and `native/sysroot`. Point `OHOS_SDK` at it in `envsetup.sh`. |
+| OpenHarmony Native SDK | `OHOS_SDK` should point at the SDK root, e.g. `/path/to/sdk/default/openharmony`. |
 | Node.js >= 18 | Required at configure/build time; the system default is often too old. |
 | Python 3.8+ | Runs the bundled Meson from `releng/`. |
 | ~4 GB free disk + network | `deps/` receives roughly 1.3 GB of prebuilt toolchain and SDK bundles on first configure. |
