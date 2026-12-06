@@ -111,6 +111,7 @@ frida -H 127.0.0.1:37052 -f com.example.app --runtime qjs -l agent.js
 | --- | --- |
 | `envsetup: OHOS_SDK does not point at an OpenHarmony Native SDK` | 把 `OHOS_SDK` 指向包含 `native/llvm` 的 SDK 根目录。 |
 | `Need Node.js >= 18.0.0 to process JavaScript code at build time` | 把 Node >= 18 放到 `PATH` 最前面。 |
+| configure 期间报 `Compressed file ended before the end-of-stream marker was reached` | 依赖下载被中断：删掉 `deps/_*` 后重新执行 `./configure`。 |
 | `ERROR: Unknown options: "v8"` | 该选项是子项目级的：用 `-Dfrida-gum:v8=disabled` / `=enabled`。 |
 | 链接 agent 时报 `undefined symbol: std::__cxx11...` 或 `std::__n1...` | V8 被打开了；保持关闭。 |
 | `./envsetup.sh: No such file or directory` | 分支不对；请检出 `frida-hmos/17.2.11`。 |

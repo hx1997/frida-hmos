@@ -116,6 +116,7 @@ frida -H 127.0.0.1:37052 -f com.example.app --runtime qjs -l agent.js
 | --- | --- |
 | `envsetup: OHOS_SDK does not point at an OpenHarmony Native SDK` | Point `OHOS_SDK` at the SDK root that contains `native/llvm`. |
 | `Need Node.js >= 18.0.0 to process JavaScript code at build time` | Put a Node >= 18 first in `PATH`. |
+| `Compressed file ended before the end-of-stream marker was reached` during configure | Interrupted dependency download: remove `deps/_*` and re-run `./configure`. |
 | `ERROR: Unknown options: "v8"` | The option is subproject-scoped: `-Dfrida-gum:v8=disabled` / `=enabled`. |
 | `undefined symbol: std::__cxx11...` or `std::__n1...` at agent link | V8 is enabled; keep it disabled. |
 | `./envsetup.sh: No such file or directory` | Wrong branch; check out `frida-hmos/17.2.11`. |
