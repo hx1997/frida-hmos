@@ -82,8 +82,6 @@ file build/subprojects/frida-core/server/frida-server
 QuickJS is the default: `subprojects/frida-gum/meson.options` sets `v8` to
 `disabled`.
 
-- Select it explicitly on the CLI with `--runtime qjs`, or `runtime: 'qjs'` when
-  creating a script through the API.
 - V8 can be enabled, but OHOS builds are not supported with it yet:
 
   ```sh
@@ -97,17 +95,40 @@ QuickJS is the default: `subprojects/frida-gum/meson.options` sets `v8` to
 
 ## 6. Run on a device or emulator
 
+### 6.1 frida-server (root required)
+
+Deploy the server:
+
 ```sh
 hdc file send build/subprojects/frida-core/server/frida-server /data/local/tmp/frida-server
 hdc shell "chmod 700 /data/local/tmp/frida-server"
-hdc shell "/data/local/tmp/frida-server -l 127.0.0.1:27052"
 ```
 
-Emulators are usually reached through port forwarding:
+Launching an app in spawn mode requires the app pool to be disabled, and a
+reboot for it to take effect:
 
 ```sh
+hdc shell param set persist.sys.prefork.enable false
+hdc shell reboot
+```
+
+After the reboot, start the server, forward the port, and spawn the app:
+
+```sh
+hdc shell "/data/local/tmp/frida-server -l 127.0.0.1:27052"
 hdc fport tcp:37052 tcp:27052
-frida -H 127.0.0.1:37052 -f com.example.app --runtime qjs -l agent.js
+frida -H 127.0.0.1:37052 -f com.example.app -l agent.js
+```
+
+### 6.2 frida-gadget
+
+Make the app load the gadget, for example by repackaging its HAP with
+`frida-gadget.so` (or having the app `dlopen()` it). Once loaded, the gadget
+listens on `127.0.0.1:27042`:
+
+```sh
+hdc fport tcp:37042 tcp:27042
+frida -H 127.0.0.1:37042 -l agent.js
 ```
 
 ## Troubleshooting

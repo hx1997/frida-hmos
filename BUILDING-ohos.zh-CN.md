@@ -79,7 +79,6 @@ file build/subprojects/frida-core/server/frida-server
 默认运行时是 QuickJS：`subprojects/frida-gum/meson.options` 中把 `v8` 设为
 `disabled`。
 
-- 命令行显式指定 `--runtime qjs`，或在 API 中创建脚本时传 `runtime: 'qjs'`。
 - 可以打开 V8，但当前 OHOS 构建尚不支持：
 
   ```sh
@@ -92,17 +91,38 @@ file build/subprojects/frida-core/server/frida-server
 
 ## 6. 在真机或模拟器上运行
 
+### 6.1 frida-server（需要 root）
+
+推送 server：
+
 ```sh
 hdc file send build/subprojects/frida-core/server/frida-server /data/local/tmp/frida-server
 hdc shell "chmod 700 /data/local/tmp/frida-server"
-hdc shell "/data/local/tmp/frida-server -l 127.0.0.1:27052"
 ```
 
-模拟器通常需要端口转发：
+用 spawn 模式启动 App 需要关掉应用池，重启后生效：
 
 ```sh
+hdc shell param set persist.sys.prefork.enable false
+hdc shell reboot
+```
+
+重启后启动 server、转发端口，再 spawn 应用：
+
+```sh
+hdc shell "/data/local/tmp/frida-server -l 127.0.0.1:27052"
 hdc fport tcp:37052 tcp:27052
-frida -H 127.0.0.1:37052 -f com.example.app --runtime qjs -l agent.js
+frida -H 127.0.0.1:37052 -f com.example.app -l agent.js
+```
+
+### 6.2 frida-gadget
+
+让 App 加载 gadget，例如把 `frida-gadget.so` 重打包进它的 HAP（或由 App 自行
+`dlopen()`）。加载后 gadget 监听 `127.0.0.1:27042`：
+
+```sh
+hdc fport tcp:37042 tcp:27042
+frida -H 127.0.0.1:37042 -l agent.js
 ```
 
 ## 故障排查
