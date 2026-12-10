@@ -1,4 +1,4 @@
-# 为 OpenHarmony（OHOS）构建 Frida
+# 为 HarmonyOS 构建 Frida（OpenHarmony SDK）
 
 [English](BUILDING-ohos.md) | [简体中文](BUILDING-ohos.zh-CN.md)
 
@@ -158,3 +158,5 @@ frida -H 127.0.0.1:37042 -l agent.js
 | 现象 | 原因 / 解决办法 |
 | --- | --- |
 | spawn 报成功、脚本也能跑，但应用进程随即退出（`exit with code:0`、`AppMS: Kill Reason:app exit` 且 `FOREGROUND=0`；OHOS 7.0 上还会出现 `SCBSPVM: onTerminateScene ... isSessionException=true`） | 设备处于锁屏状态。锁屏时启动 UIAbility 会被系统判定为非法场景并立即回收。spawn 前先解锁，例如 `hdc shell uitest uiInput swipe 600 2200 600 600 300`，或手动解锁。模拟器刚启动完成时仍处于锁屏（即使看起来已就绪），开机后先解锁一次；解锁后重试 spawn 即可成功。 |
+| `frida -F` 报 `Unable to get frontmost application: not implemented`，`frida-ps -a` 输出 `No running applications.` | Linux host 的前台应用/应用列表查询只对 Android 实现：通用路径直接返回 `FRIDA_ERROR_NOT_SUPPORTED`（`src/linux/system-linux.c`），`enumerate_applications()` 返回空列表（`src/linux/linux-host-session.vala`）。请改为指定应用：`frida -p $(pidof <bundle>)` 或 `frida -f <bundle>`；`frida-ps` 进程列表可正常使用。 |
+| 会话结束后 agent 映射仍保留在目标进程中，而非被卸载（musl 下 `unload_policy` 被强制为 `RESIDENT`） | musl 在 `dlclose()` 时不会执行 Frida 的库清理：`_frida_agent_environment_deinit()` 被 `#ifndef HAVE_MUSL` 整体排除，GLib 的 pthread TLS 析构回调仍指向已卸载的 agent，detach 之后线程退出会跳转到已取消映射的地址导致应用崩溃（`pthread_exit`）。在具备 musl 安全清理之前，`agent.vala` 将 unload policy 保持为 `RESIDENT`，即保留映射、进程保持存活；detach 不会回收该内存。 |

@@ -1,4 +1,4 @@
-# Building Frida for OpenHarmony (OHOS)
+# Building Frida for HarmonyOS (OpenHarmony SDK)
 
 [English](BUILDING-ohos.md) | [简体中文](BUILDING-ohos.zh-CN.md)
 
@@ -166,3 +166,5 @@ frida -H 127.0.0.1:37042 -l agent.js
 | Symptom | Cause / workaround |
 | --- | --- |
 | Spawn reports success and the agent runs, but the app process exits right after (`exit with code:0`, `AppMS: Kill Reason:app exit` with `FOREGROUND=0`; on OHOS 7.0 `SCBSPVM: onTerminateScene ... isSessionException=true` also appears) | The device is locked. Starting a UIAbility while the lock screen is up makes the system tear the scene down again. Unlock before spawning, e.g. `hdc shell uitest uiInput swipe 600 2200 600 600 300`, or unlock by hand. A just-booted emulator is locked even when it looks ready, so unlock it once after boot; retrying the spawn after unlocking succeeds. |
+| `frida -F` fails with `Unable to get frontmost application: not implemented`, and `frida-ps -a` prints `No running applications.` | Frontmost/application lookup is Android-only in the Linux host: the generic path returns `FRIDA_ERROR_NOT_SUPPORTED` (`src/linux/system-linux.c`) and `enumerate_applications()` returns an empty list (`src/linux/linux-host-session.vala`). Attach to or spawn a specific app instead: `frida -p $(pidof <bundle>)` or `frida -f <bundle>`. Plain process listing (`frida-ps`) works. |
+| The agent mapping stays in the target process after the session ends instead of being unloaded (`unload_policy` is forced to `RESIDENT` on musl) | musl does not run Frida's library teardown on `dlclose()`: `_frida_agent_environment_deinit()` is compiled out under `#ifndef HAVE_MUSL`, so GLib's pthread TLS destructor still points into the unloaded agent and a thread exiting after detach crashes the app (`pthread_exit` jumping into unmapped memory). Until a musl-safe teardown exists, `agent.vala` keeps the unload policy at `RESIDENT`, so the mapping is retained and the process stays alive; memory is not reclaimed on detach. |

@@ -1,7 +1,7 @@
-> **OpenHarmony builds:** see [BUILDING-ohos.md](BUILDING-ohos.md).
-> **OpenHarmony 构建：** 中文步骤见 [BUILDING-ohos.zh-CN.md](BUILDING-ohos.zh-CN.md)。
+> **HarmonyOS builds (OpenHarmony SDK):** see [BUILDING-ohos.md](BUILDING-ohos.md).
+> **HarmonyOS 构建（OpenHarmony SDK）：** 中文步骤见 [BUILDING-ohos.zh-CN.md](BUILDING-ohos.zh-CN.md)。
 
-# Frida
+# Frida for HarmonyOS
 
 Dynamic instrumentation toolkit for developers, reverse-engineers, and security
 researchers. Learn more at [frida.re](https://frida.re/).
