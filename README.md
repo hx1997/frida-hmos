@@ -1,5 +1,12 @@
 > **HarmonyOS builds (OpenHarmony SDK):** see [BUILDING-ohos.md](BUILDING-ohos.md).
+>
 > **HarmonyOS 构建（OpenHarmony SDK）：** 中文步骤见 [BUILDING-ohos.zh-CN.md](BUILDING-ohos.zh-CN.md)。
+
+> **ArkTS runtime:** module loading, method calls, hooking and stack traces are
+> provided by [frida-arkts-bridge](https://github.com/hx1997/frida-arkts-bridge).
+>
+> **ArkTS 运行时：** 模块加载、方法调用、hook 与栈回溯请配合
+> [frida-arkts-bridge](https://github.com/hx1997/frida-arkts-bridge) 使用。
 
 # Frida for HarmonyOS
 
