@@ -21,7 +21,7 @@
 ## 1. 克隆
 
 ```sh
-git clone --depth 1 https://github.com/hx1997/frida-hmos.git
+git clone https://github.com/hx1997/frida-hmos.git
 cd frida-hmos
 ```
 
@@ -53,6 +53,20 @@ export PATH=/path/to/node18/bin:$PATH
 
 - 首次运行会把工具链与 SDK 下载到 `deps/`，之后再复用。
 - 交叉文件（`build/frida-linux-<arch>-musl.txt`）会自动生成，无需手写。
+
+仓库内的 [`tools/hmos-version.py`](tools/hmos-version.py) 根据最近的稳定版标签和
+提交距离计算版本号，忽略 `-dev.*` 标签；配置时会自动调用。需要保留完整 Git 历史，
+已有浅克隆请先执行 `git fetch --unshallow --tags`。
+
+更新源码后，用 [`hmos-configure.sh`](hmos-configure.sh) 刷新已有构建目录：
+
+```sh
+python3 tools/hmos-version.py  # 查看当前版本号
+./hmos-configure.sh build     # 重新配置上面使用的构建目录
+```
+
+刷新两个架构目录可执行 `./hmos-configure.sh build-arm64 build-x86`；
+不传目录参数时也默认使用这两个目录。脚本不执行编译，之后仍需运行下面的 Ninja 命令。
 
 ## 4. 编译
 

@@ -21,7 +21,7 @@ Build from **`frida-hmos/17.2.11`**, which is the default branch.
 ## 1. Clone
 
 ```sh
-git clone --depth 1 https://github.com/hx1997/frida-hmos.git
+git clone https://github.com/hx1997/frida-hmos.git
 cd frida-hmos
 ```
 
@@ -56,6 +56,24 @@ export PATH=/path/to/node18/bin:$PATH
   afterwards.
 - The cross file (`build/frida-linux-<arch>-musl.txt`) is generated
   automatically — no hand-written cross file is needed.
+
+The repository's [`tools/hmos-version.py`](tools/hmos-version.py) calculates the
+version from the nearest stable tag and its commit distance, ignoring `-dev.*`
+tags. Configuration uses it automatically. Keep the full Git history; for an
+existing shallow clone, run `git fetch --unshallow --tags` first.
+
+After updating the source, refresh an existing build directory with
+[`hmos-configure.sh`](hmos-configure.sh):
+
+```sh
+python3 tools/hmos-version.py  # print the current version
+./hmos-configure.sh build     # reconfigure the directory used above
+```
+
+To refresh both architecture directories, run
+`./hmos-configure.sh build-arm64 build-x86`; these are also the defaults when
+no directory arguments are supplied. The script does not compile binaries;
+continue with the Ninja commands below.
 
 ## 4. Build
 

@@ -1,5 +1,5 @@
 project('frida', 'c',
-  version: run_command('releng' / 'frida_version.py', check: true).stdout().strip(),
+  version: run_command('tools' / 'hmos-version.py', check: true).stdout().strip(),
   meson_version: '>=1.1.0',
 )
 
