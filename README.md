@@ -1,70 +1,30 @@
-> **HarmonyOS builds (OpenHarmony SDK):** see [BUILDING-ohos.md](BUILDING-ohos.md).
->
-> **HarmonyOS 构建（OpenHarmony SDK）：** 中文步骤见 [BUILDING-ohos.zh-CN.md](BUILDING-ohos.zh-CN.md)。
-
-> **ArkTS runtime:** module loading, method calls, hooking and stack traces are
-> provided by [frida-arkts-bridge](https://github.com/hx1997/frida-arkts-bridge).
->
-> **ArkTS 运行时：** 模块加载、方法调用、hook 与栈回溯请配合
-> [frida-arkts-bridge](https://github.com/hx1997/frida-arkts-bridge) 使用。
-
 # Frida for HarmonyOS
 
-Dynamic instrumentation toolkit for developers, reverse-engineers, and security
-researchers. Learn more at [frida.re](https://frida.re/).
+**简体中文** · [English](README.en.md)
 
-Two ways to install
-===================
+[![Release](https://img.shields.io/github/v/release/hx1997/frida-hmos)](https://github.com/hx1997/frida-hmos/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/hx1997/frida-hmos/total)](https://github.com/hx1997/frida-hmos/releases)
+[![GitHub Stars](https://img.shields.io/github/stars/hx1997/frida-hmos)](https://github.com/hx1997/frida-hmos/stargazers)
 
-## 1. Install from prebuilt binaries
+frida-hmos 将 [Frida](https://frida.re/) 移植到 HarmonyOS，提供 `frida-server` 和 `frida-gadget` 两种运行方式。开发机上可以继续使用 Frida CLI 和 Python 绑定。
 
-This is the recommended way to get started. All you need to do is:
+[下载预编译版本](https://github.com/hx1997/frida-hmos/releases/latest) · [从源码构建](BUILDING-ohos.zh-CN.md) · [ArkTS Bridge](https://github.com/hx1997/frida-arkts-bridge)
 
-    pip install frida-tools # CLI tools
-    pip install frida       # Python bindings
-    npm install frida       # Node.js bindings
+## 选择运行方式
 
-You may also download pre-built binaries for various operating systems from
-Frida's [releases](https://github.com/frida/frida/releases) page on GitHub.
+| 环境 | 组件 | 文件 |
+| --- | --- | --- |
+| 有 root 权限的设备或模拟器 | frida-server | `frida-server-<版本>-hmos-<架构>` |
+| 可重新构建的应用 | Frida Gadget | `frida-gadget-<版本>-hmos-<架构>.so` |
 
-## 2. Build your own binaries
+下载时按设备或模拟器的 CPU 架构选择 `arm64` 或 `x86_64`。Gadget 随应用一起打包，可以在非 root 真机上调试。
 
-Run:
+## 调试 ArkTS
 
-    make
+[frida-arkts-bridge](https://github.com/hx1997/frida-arkts-bridge) 是配套的纯 JavaScript 桥接库。用它可以 hook ArkTS 方法和构造函数、调用原实现并恢复，也可以枚举模块和导出、构造对象、调用方法和查看调用栈。它支持 ArkTS 与 Frida 之间的 Promise 双向转换。
 
-You may also invoke `./configure` first if you want to specify a `--prefix`, or
-any other options.
+## 相关项目
 
-### CLI tools
+本项目基于 [Frida](https://github.com/frida/frida)，平台适配还涉及 [frida-core-hmos](https://github.com/hx1997/frida-core-hmos) 和 [frida-gum-hmos](https://github.com/hx1997/frida-gum-hmos)。
 
-For running the Frida CLI tools, e.g. `frida`, `frida-ls-devices`, `frida-ps`,
-`frida-kill`, `frida-trace`, `frida-discover`, etc., you need a few packages:
-
-    pip install colorama prompt-toolkit pygments
-
-### Apple OSes
-
-First make a trusted code-signing certificate. You can use the guide at
-https://sourceware.org/gdb/wiki/PermissionsDarwin in the sections
-“Create a certificate in the System Keychain” and “Trust the certificate
-for code signing”. You can use the name `frida-cert` instead of `gdb-cert`
-if you'd like.
-
-Next export the name of the created certificate to relevant environment
-variables, and run `make`:
-
-    export MACOS_CERTID=frida-cert
-    export IOS_CERTID=frida-cert
-    export WATCHOS_CERTID=frida-cert
-    export TVOS_CERTID=frida-cert
-    make
-
-To ensure that macOS accepts the newly created certificate, restart the
-`taskgated` daemon:
-
-    sudo killall taskgated
-
-## Learn more
-
-Have a look at our [documentation](https://frida.re/docs/home/).
+[Frida 官方文档](https://frida.re/docs/home/) · [许可证](COPYING)
