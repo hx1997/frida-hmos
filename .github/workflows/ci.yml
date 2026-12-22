@@ -1,10 +1,22 @@
 name: CI
 
-on: push
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      deps-rebuild:
+        description: Dependencies to build when rolling, e.g. v8,vala, or empty for all
+        required: false
+      deps-base:
+        description: Take all other dependencies from this version, e.g. 20261019
+        required: false
 
 env:
   FRIDA_COMPILER_MOD: subprojects/frida-core/src/compiler/go.mod
-  ANDROID_NDK_VERSION: r25b
+  ANDROID_NDK_VERSION: r29
+  PS5_PAYLOAD_SDK_VERSION: v0.43
+  FRIDA_DEPS_REBUILD: ${{ inputs.deps-rebuild }}
+  FRIDA_DEPS_BASE: ${{ inputs.deps-base }}
 
 jobs:
   publish-prod:
@@ -20,12 +32,19 @@ jobs:
       - package-tvos
       - package-android
       - package-qnx
+      - package-prospero
       - package-apple-universal
+      - package-none
+      - package-barebone-agent
+      - package-barebone-agent-kext
       - assemble-ios-assets
       - assemble-tvos-assets
+    permissions:
+      contents: write
+      id-token: write
     steps:
       - name: Check out repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Set up environment
@@ -41,50 +60,50 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y reprepro
-          sudo npm install -g cloudflare-cli
+          sudo npm install -g cloudflare-cli@5.0.5
       - name: Download release assets
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: release-asset-*
           merge-multiple: true
           path: build/release-assets/
       - name: Download Node-API prebuilds for Windows/x86_64
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: frida-node-windows-x86_64
           path: build/release-assets/
       - name: Download Node-API prebuilds for Windows/arm64
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: frida-node-windows-arm64
           path: build/release-assets/
       - name: Download Node-API prebuilds for macOS/x86_64
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: frida-node-macos-x86_64
           path: build/release-assets/
       - name: Download Node-API prebuilds for macOS/arm64
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: frida-node-macos-arm64
           path: build/release-assets/
       - name: Download Node-API prebuilds for Linux/x86
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: frida-node-linux-x86
           path: build/release-assets/
       - name: Download Node-API prebuilds for Linux/x86_64
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: frida-node-linux-x86_64
           path: build/release-assets/
       - name: Download Node-API prebuilds for Linux/armhf
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: frida-node-linux-armhf
           path: build/release-assets/
       - name: Download Node-API prebuilds for Linux/arm64
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: frida-node-linux-arm64
           path: build/release-assets/
@@ -92,46 +111,37 @@ jobs:
         uses: ./.github/actions/package-ios-assets
       - name: Package tvOS assets
         uses: ./.github/actions/package-tvos-assets
-      - name: Package Cirrus CI artifacts
-        run: .github/scripts/package-cirrus-ci-artifacts.sh ${{ github.sha }}
       - name: Rename release assets
         run: .github/scripts/rename-release-assets.sh
       - name: Publish release to GitHub
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v3
         with:
           name: "Frida ${{ env.FRIDA_VERSION }}"
           body: "See https://frida.re/news/ for details."
           files: build/release-assets/*
+          preserve_order: true
       - name: Prepare Python packages
         uses: ./.github/actions/prepare-python-packages
       - name: Publish Python bindings to pypi.org
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
-          password: ${{ secrets.PYPI_API_TOKEN }}
           packages-dir: build/python-packages/
       - name: Publish .deb packages
         uses: ./.github/actions/publish-debs
         with:
           site: production
-      - name: Setup npm authentication
-        uses: actions/setup-node@v4
-        with:
-          registry-url: "https://registry.npmjs.org"
+      - name: Trigger frida-node publish
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-      - name: Publish Node.js bindings to npm
+          GH_TOKEN: ${{ secrets.FRIDA_NODE_BOT_PAT }}
+          FRIDA_VERSION: ${{ env.FRIDA_VERSION }}
         run: |
-          export FRIDA_DEPS=$PWD/deps
-          cd subprojects/frida-node/subprojects
-          ln -s ../../frida-gum .
-          ln -s ../../frida-core .
-          cd ..
-          git submodule update --init --recursive
-          npm version $FRIDA_VERSION
-          ./configure -- -Dfrida-core:compat=disabled
-          make
-          npm install
-          npm publish
+          gh api repos/frida/frida-node/dispatches \
+              -f event_type=publish-prod-started \
+              -f client_payload[frida_version]="${FRIDA_VERSION}"
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
       - name: Publish frida-gadget-ios to npm
         run: |
           cd releng/modules/frida-gadget-ios
@@ -155,9 +165,11 @@ jobs:
       - frida-linux
       - assemble-ios-assets
       - assemble-tvos-assets
+    permissions:
+      id-token: write
     steps:
       - name: Check out repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Set up environment
@@ -173,7 +185,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y reprepro
-          sudo npm install -g cloudflare-cli
+          sudo npm install -g cloudflare-cli@5.0.5
       - name: Package iOS assets
         uses: ./.github/actions/package-ios-assets
       - name: Package tvOS assets
@@ -183,7 +195,6 @@ jobs:
       - name: Publish Python bindings to TestPyPI
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
-          password: ${{ secrets.TEST_PYPI_API_TOKEN }}
           packages-dir: build/python-packages/
           repository-url: https://test.pypi.org/legacy/
       - name: Publish .deb packages
@@ -196,7 +207,7 @@ jobs:
     needs: frida-ios
     steps:
       - name: Check out repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up environment
         uses: ./.github/actions/setup-macos-env
         with:
@@ -208,7 +219,7 @@ jobs:
           cloudflare-email: ${{ secrets.CF_EMAIL }}
           cloudflare-token: ${{ secrets.CF_TOKEN }}
       - name: Download universal frida-server for iOS/arm64(e)
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: frida-server-ios-arm64e
           path: ios-arm64e/
@@ -224,7 +235,7 @@ jobs:
               frida-server-arm64 \
               frida-server-arm64e
       - name: Download universal frida-agent for iOS/arm64(e)
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: frida-agent-ios-arm64e
           path: ios-arm64e/
@@ -232,11 +243,11 @@ jobs:
         run: codesign -f -s "-" ios-arm64e/frida-agent.dylib
       - name: Assemble iOS assets
         run: |
-          mkdir -p ios-assets/usr/bin ios-assets/usr/lib/frida
+          mkdir -p ios-assets/usr/bin ios-assets/usr/lib/frida-1.0
           mv frida-server-ios-universal ios-assets/usr/bin/frida-server
-          mv ios-arm64e/frida-agent.dylib ios-assets/usr/lib/frida/frida-agent.dylib
+          mv ios-arm64e/frida-agent.dylib ios-assets/usr/lib/frida-1.0/frida-agent.dylib
       - name: Upload iOS assets
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ios-assets
           path: ios-assets/*
@@ -246,7 +257,7 @@ jobs:
     needs: frida-tvos
     steps:
       - name: Check out repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up environment
         uses: ./.github/actions/setup-macos-env
         with:
@@ -258,14 +269,14 @@ jobs:
           cloudflare-email: ${{ secrets.CF_EMAIL }}
           cloudflare-token: ${{ secrets.CF_TOKEN }}
       - name: Download frida-server for tvOS/arm64
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: frida-server-tvos-arm64
           path: tvos-arm64/
       - name: Prepare frida-server for tvOS/arm64
         run: codesign -f -s "-" --preserve-metadata=entitlements tvos-arm64/frida-server
       - name: Download frida-agent for tvOS/arm64
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: frida-agent-tvos-arm64
           path: tvos-arm64/
@@ -273,11 +284,11 @@ jobs:
         run: codesign -f -s "-" tvos-arm64/frida-agent.dylib
       - name: Assemble tvOS assets
         run: |
-          mkdir -p tvos-assets/usr/bin tvos-assets/usr/lib/frida
+          mkdir -p tvos-assets/usr/bin tvos-assets/usr/lib/frida-1.0
           mv tvos-arm64/frida-server tvos-assets/usr/bin/frida-server
-          mv tvos-arm64/frida-agent.dylib tvos-assets/usr/lib/frida/frida-agent.dylib
+          mv tvos-arm64/frida-agent.dylib tvos-assets/usr/lib/frida-1.0/frida-agent.dylib
       - name: Upload tvOS assets
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: tvos-assets
           path: tvos-assets/*
@@ -288,7 +299,7 @@ jobs:
     needs: [frida-macos, frida-ios, frida-watchos, frida-tvos]
     steps:
       - name: Check out repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up environment
         uses: ./.github/actions/setup-macos-env
         with:
@@ -300,12 +311,12 @@ jobs:
           cloudflare-email: ${{ secrets.CF_EMAIL }}
           cloudflare-token: ${{ secrets.CF_TOKEN }}
       - name: Download frida-gadget for macOS/x86_64
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: frida-gadget-macos-x86_64
           path: macos-x86_64/
       - name: Download frida-gadget for macOS/arm64(e)
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: frida-gadget-macos-arm64e
           path: macos-arm64e/
@@ -324,12 +335,12 @@ jobs:
       - name: Compress universal frida-gadget for macOS
         run: xz -T 0 frida-gadget-macos-universal.dylib
       - name: Upload universal frida-gadget for macOS
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-asset-frida-gadget-macos-universal
           path: frida-gadget-macos-universal.dylib.xz
       - name: Download frida-gadget for iOS/arm64(e)
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: frida-gadget-ios-arm64e
           path: ios-arm64e/
@@ -347,22 +358,22 @@ jobs:
           gzip -k frida-gadget-ios-universal.dylib
           xz -T 0 frida-gadget-ios-universal.dylib
       - name: Upload universal frida-gadget for iOS (gz)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-asset-frida-gadget-ios-universal-gz
           path: frida-gadget-ios-universal.dylib.gz
       - name: Upload universal frida-gadget for iOS (xz)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-asset-frida-gadget-ios-universal-xz
           path: frida-gadget-ios-universal.dylib.xz
       - name: Download frida-gadget for iOS/x86_64-simulator
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: frida-gadget-ios-x86_64-simulator
           path: ios-x86_64-simulator/
       - name: Download frida-gadget for iOS/arm64-simulator
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: frida-gadget-ios-arm64-simulator
           path: ios-arm64-simulator/
@@ -381,17 +392,17 @@ jobs:
       - name: Compress universal frida-gadget for iOS Simulator
         run: xz -T 0 frida-gadget-ios-simulator-universal.dylib
       - name: Upload universal frida-gadget for iOS Simulator
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-asset-frida-gadget-ios-simulator-universal
           path: frida-gadget-ios-simulator-universal.dylib.xz
       - name: Download frida-gadget for watchOS/arm64
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: frida-gadget-watchos-arm64
           path: watchos-arm64/
       - name: Download frida-gadget for watchOS/arm64-simulator
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: frida-gadget-watchos-arm64-simulator
           path: watchos-arm64-simulator/
@@ -408,22 +419,22 @@ jobs:
             xz -T 0 frida-gadget-watchos-$arch.dylib
           done
       - name: Upload frida-gadget for watchOS/arm64
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-asset-frida-gadget-watchos-arm64
           path: frida-gadget-watchos-arm64.dylib.xz
       - name: Upload frida-gadget for watchOS/arm64-simulator
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-asset-frida-gadget-watchos-arm64-simulator
           path: frida-gadget-watchos-arm64-simulator.dylib.xz
       - name: Download frida-gadget for tvOS/arm64
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: frida-gadget-tvos-arm64
           path: tvos-arm64/
       - name: Download frida-gadget for tvOS/arm64-simulator
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: frida-gadget-tvos-arm64-simulator
           path: tvos-arm64-simulator/
@@ -440,43 +451,15 @@ jobs:
             xz -T 0 frida-gadget-tvos-$arch.dylib
           done
       - name: Upload frida-gadget for tvOS/arm64
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-asset-frida-gadget-tvos-arm64
           path: frida-gadget-tvos-arm64.dylib.xz
       - name: Upload frida-gadget for tvOS/arm64-simulator
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-asset-frida-gadget-tvos-arm64-simulator
           path: frida-gadget-tvos-arm64-simulator.dylib.xz
-      - name: Download Swift bindings for macOS/x86_64
-        uses: actions/download-artifact@v4
-        with:
-          name: frida-swift-macos-x86_64
-          path: macos-x86_64/
-      - name: Download Swift bindings for macOS/arm64
-        uses: actions/download-artifact@v4
-        with:
-          name: frida-swift-macos-arm64
-          path: macos-arm64/
-      - name: Create universal Swift bindings for macOS
-        run: |
-          lipo \
-              macos-x86_64/Frida.framework/Frida \
-              macos-arm64/Frida.framework/Frida \
-              -create -output Frida.framework
-      - name: Package universal Swift bindings for macOS
-        run: |
-          tar \
-              -cJf frida-swift-macos-universal.tar.xz \
-              Frida.framework
-        env:
-          XZ_OPT: "-T 0"
-      - name: Upload universal Swift bindings for macOS
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-assets
-          path: frida-swift-macos-universal.tar.xz
 
   package-windows:
     if: startsWith(github.ref, 'refs/tags/')
@@ -487,7 +470,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Package Gum devkit
         uses: ./.github/actions/package-artifact-files-as-tarball
         with:
@@ -516,11 +499,6 @@ jobs:
         uses: ./.github/actions/package-artifact-file
         with:
           name: frida-gadget-windows-${{ matrix.arch }}
-      - name: Package .NET bindings
-        if: matrix.arch != 'arm64'
-        uses: ./.github/actions/package-artifact-file
-        with:
-          name: frida-clr-windows-${{ matrix.arch }}
       - name: Package QML bindings
         if: matrix.arch == 'x86_64'
         uses: ./.github/actions/package-artifact-files-as-tarball
@@ -536,7 +514,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Check out repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Package Gum devkit
         uses: ./.github/actions/package-artifact-files-as-sfx
         with:
@@ -559,7 +537,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Package Gum devkit
         uses: ./.github/actions/package-artifact-files-as-tarball
         with:
@@ -604,7 +582,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Package Gum devkit
         uses: ./.github/actions/package-artifact-files-as-tarball
         with:
@@ -648,7 +626,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Package Gum devkit
         uses: ./.github/actions/package-artifact-files-as-tarball
         with:
@@ -676,7 +654,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Package Gum devkit
         uses: ./.github/actions/package-artifact-files-as-tarball
         with:
@@ -699,7 +677,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Package Gum devkit
         uses: ./.github/actions/package-artifact-files-as-tarball
         with:
@@ -722,7 +700,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Package Gum devkit
         uses: ./.github/actions/package-artifact-files-as-tarball
         with:
@@ -761,7 +739,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Package Gum devkit
         uses: ./.github/actions/package-artifact-files-as-tarball
         with:
@@ -791,19 +769,108 @@ jobs:
         with:
           name: frida-inject-qnx-${{ matrix.arch }}
 
-  frida-windows:
+  package-prospero:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: frida-prospero
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v7
+      - name: Package Gum devkit
+        uses: ./.github/actions/package-artifact-files-as-tarball
+        with:
+          name: frida-gum-devkit-prospero-x86_64
+      - name: Package GumJS devkit
+        uses: ./.github/actions/package-artifact-files-as-tarball
+        with:
+          name: frida-gumjs-devkit-prospero-x86_64
+      - name: Package Core devkit
+        uses: ./.github/actions/package-artifact-files-as-tarball
+        with:
+          name: frida-core-devkit-prospero-x86_64
+      - name: Package frida-server
+        uses: ./.github/actions/package-artifact-file
+        with:
+          name: frida-server-prospero-x86_64
+      - name: Package frida-portal
+        uses: ./.github/actions/package-artifact-file
+        with:
+          name: frida-portal-prospero-x86_64
+      - name: Package frida-gadget
+        uses: ./.github/actions/package-artifact-file
+        with:
+          name: frida-gadget-prospero-x86_64
+      - name: Package frida-inject
+        uses: ./.github/actions/package-artifact-file
+        with:
+          name: frida-inject-prospero-x86_64
+
+  package-none:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: frida-gum-none
+    strategy:
+      matrix:
+        machine:
+          - none-x86-softfloat_pic
+          - none-x86_64-softfloat_pic
+          - none-x86_64-softfloat_pic_msabi
+          - none-arm-softfloat_pic
+          - none-arm64-softfloat_pic
+      fail-fast: false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v7
+      - name: Package Gum devkit
+        uses: ./.github/actions/package-artifact-files-as-tarball
+        with:
+          name: frida-gum-devkit-${{ matrix.machine }}
+      - name: Package GumJS devkit
+        uses: ./.github/actions/package-artifact-files-as-tarball
+        with:
+          name: frida-gumjs-devkit-${{ matrix.machine }}
+
+  package-barebone-agent:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: frida-barebone-agent-blob
+    strategy:
+      matrix:
+        flavor: [win9x-x86, winnt-x86, winnt-x86_64, winnt-arm64, xnu-arm64, linux-x86,
+                 linux-x86_64, linux-arm, linux-arm64]
+      fail-fast: false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v7
+      - name: Package barebone agent
+        uses: ./.github/actions/package-artifact-file
+        with:
+          name: frida-barebone-agent-${{ matrix.flavor }}
+
+  package-barebone-agent-kext:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: frida-barebone-agent-kext
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v7
+      - name: Package barebone agent kext
+        uses: ./.github/actions/package-artifact-files-as-tarball
+        with:
+          name: frida-barebone-agent-xnu-kext-arm64e
+
+  frida-windows-intel:
     needs: sdk-windows
     strategy:
       matrix:
         include:
           - { arch: x86,    sys: MINGW32,    pkg: 'mingw-w64-i686-gcc'            }
-          - { arch: x86_64, sys: MINGW64,    pkg: 'mingw-w64-x86_64-gcc'          }
-          - { arch: arm64,  sys: CLANGARM64, pkg: 'mingw-w64-clang-aarch64-clang' }
+          - { arch: x86_64, sys: UCRT64,     pkg: 'mingw-w64-ucrt-x86_64-gcc'     }
       fail-fast: false
-    runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-latest' }}
+    runs-on: windows-latest
     steps:
       - name: Check out repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Set up environment
@@ -823,7 +890,7 @@ jobs:
       - name: Grab frida-core
         run: python tools/ensure-submodules.py frida-core
       - name: Install Go toolchain
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: ${{ env.FRIDA_COMPILER_MOD }}
           cache-dependency-path: ${{ env.FRIDA_COMPILER_MOD }}
@@ -854,76 +921,89 @@ jobs:
         run: .\make
       - name: Install
         run: .\make install
+      - name: Upload components needed for emulation on arm64
+        if: matrix.arch == 'x86_64'
+        uses: actions/upload-artifact@v7
+        with:
+          name: frida-core-emulation-windows
+          path: |
+            build/subprojects/frida-core/src/frida-helper.exe
+            build/subprojects/frida-core/lib/agent/frida-agent.dll
+            build/subprojects/frida-core/compat/frida-helper.exe
+            build/subprojects/frida-core/compat/frida-agent.dll
       - name: Upload Gum devkit
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-gum-devkit-windows-${{ matrix.arch }}
-          path: ${{ env.FRIDA_PREFIX }}/lib/frida/devkits/gum/
+          path: ${{ env.FRIDA_PREFIX }}/lib/frida-1.0/devkits/gum/
       - name: Upload GumJS devkit
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-gumjs-devkit-windows-${{ matrix.arch }}
-          path: ${{ env.FRIDA_PREFIX }}/lib/frida/devkits/gumjs/
+          path: ${{ env.FRIDA_PREFIX }}/lib/frida-1.0/devkits/gumjs/
       - name: Upload Core devkit
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-core-devkit-windows-${{ matrix.arch }}
-          path: ${{ env.FRIDA_PREFIX }}/lib/frida/devkits/core/
+          path: ${{ env.FRIDA_PREFIX }}/lib/frida-1.0/devkits/core/
       - name: Upload frida-server
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-server-windows-${{ matrix.arch }}
           path: ${{ env.FRIDA_PREFIX }}/bin/frida-server.exe
       - name: Upload frida-portal
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-portal-windows-${{ matrix.arch }}
           path: ${{ env.FRIDA_PREFIX }}/bin/frida-portal.exe
       - name: Upload frida-inject
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-inject-windows-${{ matrix.arch }}
           path: ${{ env.FRIDA_PREFIX }}/bin/frida-inject.exe
       - name: Upload 32-bit frida-gadget
-        if: ${{ !contains(matrix.arch, '64') }}
-        uses: actions/upload-artifact@v4
+        if: matrix.arch != 'x86_64'
+        uses: actions/upload-artifact@v7
         with:
           name: frida-gadget-windows-${{ matrix.arch }}
-          path: ${{ env.FRIDA_PREFIX }}/lib/frida/32/frida-gadget.dll
+          path: ${{ env.FRIDA_PREFIX }}/lib/frida-1.0/x86/frida-gadget.dll
       - name: Upload 64-bit frida-gadget
-        if: ${{ contains(matrix.arch, '64') }}
-        uses: actions/upload-artifact@v4
+        if: matrix.arch == 'x86_64'
+        uses: actions/upload-artifact@v7
         with:
           name: frida-gadget-windows-${{ matrix.arch }}
-          path: ${{ env.FRIDA_PREFIX }}/lib/frida/64/frida-gadget.dll
+          path: ${{ env.FRIDA_PREFIX }}/lib/frida-1.0/x86_64/frida-gadget.dll
       - name: Package Python bindings
         run: |
           $Env:FRIDA_EXTENSION = "$Env:FRIDA_PREFIX\lib\site-packages\frida\_frida.pyd"
           cd subprojects\frida-python
           pip wheel -w "$Env:FRIDA_PREFIX\wheels" --no-deps .
       - name: Upload Python bindings
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-python-windows-${{ matrix.arch }}
           path: ${{ env.FRIDA_PREFIX }}/wheels/*.whl
       - name: Build Node.js bindings
-        if: ${{ contains(matrix.arch, '64') }}
+        if: matrix.arch == 'x86_64'
         run: |
           $installdir = "$Env:FRIDA_PREFIX\prebuilds"
           $Env:FRIDA_DEPS = "$pwd\deps"
           $Env:PKG_CONFIG_PATH = "$Env:FRIDA_PREFIX\lib\pkgconfig"
-          function Run() {
-            $program = $args[0]
-            $arglist = $args | Select-Object -Skip 1
-            & $program $arglist
-            $result = $LASTEXITCODE
-            if ($result -ne 0) {
-              throw "'$program $arglist' failed with exit status $result"
+          function Run {
+            param(
+              [Parameter(Mandatory)]
+              [string] $FilePath,
+              [Parameter(ValueFromRemainingArguments = $true)]
+              [string[]] $Argv
+            )
+            $p = Start-Process -FilePath $FilePath -ArgumentList $Argv -NoNewWindow -Wait -PassThru
+            if ($p.ExitCode -ne 0) {
+              throw "'$FilePath $($Argv -join ' ')' failed with exit status $($p.ExitCode)"
             }
           }
           Run python .\tools\ensure-submodules.py frida-node
           cd subprojects\frida-node
-          Run npm version $FRIDA_VERSION
+          Run npm.cmd version $Env:FRIDA_VERSION
           Run .\configure `
               --prefix=$Env:FRIDA_PREFIX `
               --host=windows-${{ matrix.arch }}
@@ -931,39 +1011,160 @@ jobs:
           New-Item -ItemType Directory -Path $installdir
           Copy-Item .\build\*.tar.gz -Destination $installdir
       - name: Upload Node.js bindings
-        if: ${{ contains(matrix.arch, '64') }}
-        uses: actions/upload-artifact@v4
+        if: matrix.arch == 'x86_64'
+        uses: actions/upload-artifact@v7
         with:
           name: frida-node-windows-${{ matrix.arch }}
           path: ${{ env.FRIDA_PREFIX }}/prebuilds/*.tar.gz
-      - name: Build .NET bindings
-        if: matrix.arch != 'arm64'
-        run: >-
-          Remove-Item build -Recurse
-          && .\configure
-          --prefix=$Env:FRIDA_PREFIX
-          --host=windows-${{ matrix.arch }}-md
-          --enable-frida-clr
-          --disable-frida-python
-          --disable-frida-tools
-          --
-          "-Dfrida-core:compiler_backend=disabled"
-          && .\make install
-      - name: Upload .NET bindings
-        if: matrix.arch != 'arm64'
-        uses: actions/upload-artifact@v4
-        with:
-          name: frida-clr-windows-${{ matrix.arch }}
-          path: ${{ env.FRIDA_PREFIX }}/bin/Frida.dll
       - name: Upload QML bindings
         if: matrix.arch == 'x86_64'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-qml-windows-${{ matrix.arch }}
           path: |
             ${{ env.FRIDA_PREFIX }}/lib/qml/
             !*.lib
             !*.pdb
+
+  frida-windows:
+    needs: frida-windows-intel
+    runs-on: windows-11-arm
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Set up environment
+        uses: ./.github/actions/setup-windows-env
+        with:
+          aws-access-key-id: ${{ secrets.S3_ACCESS_KEY }}
+          aws-secret-access-key: ${{ secrets.S3_SECRET_KEY }}
+          cloudflare-email: ${{ secrets.CF_EMAIL }}
+          cloudflare-token: ${{ secrets.CF_TOKEN }}
+          architecture: arm64
+      - name: Install MinGW toolchain for cgo support
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: CLANGARM64
+          install: mingw-w64-clang-aarch64-clang
+      - name: Grab frida-core
+        run: python tools/ensure-submodules.py frida-core
+      - name: Install Go toolchain
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: ${{ env.FRIDA_COMPILER_MOD }}
+          cache-dependency-path: ${{ env.FRIDA_COMPILER_MOD }}
+      - name: Download emulation components
+        uses: actions/download-artifact@v8
+        with:
+          name: frida-core-emulation-windows
+          path: emulation/
+      - name: Configure
+        run: |
+          $helperModern = (Resolve-Path "emulation/src/frida-helper.exe").Path
+          $agentModern = (Resolve-Path "emulation/lib/agent/frida-agent.dll").Path
+          $helperLegacy = (Resolve-Path "emulation/compat/frida-helper.exe").Path
+          $agentLegacy = (Resolve-Path "emulation/compat/frida-agent.dll").Path
+
+          .\configure `
+            --prefix=$Env:FRIDA_PREFIX `
+            --host=windows-arm64 `
+            --enable-gadget `
+            --enable-server `
+            --enable-portal `
+            --enable-inject `
+            -- `
+            "-Dfrida_qml=auto" `
+            "-Dfrida-gum:devkits=gum,gumjs" `
+            "-Dfrida-core:compiler_backend=enabled" `
+            "-Dfrida-core:devkits=core" `
+            "-Dfrida-core:helper_emulated_modern=$helperModern" `
+            "-Dfrida-core:agent_emulated_modern=$agentModern" `
+            "-Dfrida-core:helper_emulated_legacy=$helperLegacy" `
+            "-Dfrida-core:agent_emulated_legacy=$agentLegacy"
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+      - name: Compile
+        run: .\make
+      - name: Install
+        run: .\make install
+      - name: Upload Gum devkit
+        uses: actions/upload-artifact@v7
+        with:
+          name: frida-gum-devkit-windows-arm64
+          path: ${{ env.FRIDA_PREFIX }}/lib/frida-1.0/devkits/gum/
+      - name: Upload GumJS devkit
+        uses: actions/upload-artifact@v7
+        with:
+          name: frida-gumjs-devkit-windows-arm64
+          path: ${{ env.FRIDA_PREFIX }}/lib/frida-1.0/devkits/gumjs/
+      - name: Upload Core devkit
+        uses: actions/upload-artifact@v7
+        with:
+          name: frida-core-devkit-windows-arm64
+          path: ${{ env.FRIDA_PREFIX }}/lib/frida-1.0/devkits/core/
+      - name: Upload frida-server
+        uses: actions/upload-artifact@v7
+        with:
+          name: frida-server-windows-arm64
+          path: ${{ env.FRIDA_PREFIX }}/bin/frida-server.exe
+      - name: Upload frida-portal
+        uses: actions/upload-artifact@v7
+        with:
+          name: frida-portal-windows-arm64
+          path: ${{ env.FRIDA_PREFIX }}/bin/frida-portal.exe
+      - name: Upload frida-inject
+        uses: actions/upload-artifact@v7
+        with:
+          name: frida-inject-windows-arm64
+          path: ${{ env.FRIDA_PREFIX }}/bin/frida-inject.exe
+      - name: Upload frida-gadget
+        uses: actions/upload-artifact@v7
+        with:
+          name: frida-gadget-windows-arm64
+          path: ${{ env.FRIDA_PREFIX }}/lib/frida-1.0/arm64/frida-gadget.dll
+      - name: Package Python bindings
+        run: |
+          $Env:FRIDA_EXTENSION = "$Env:FRIDA_PREFIX\lib\site-packages\frida\_frida.pyd"
+          cd subprojects\frida-python
+          pip wheel -w "$Env:FRIDA_PREFIX\wheels" --no-deps .
+      - name: Upload Python bindings
+        uses: actions/upload-artifact@v7
+        with:
+          name: frida-python-windows-arm64
+          path: ${{ env.FRIDA_PREFIX }}/wheels/*.whl
+      - name: Build Node.js bindings
+        run: |
+          $installdir = "$Env:FRIDA_PREFIX\prebuilds"
+          $Env:FRIDA_DEPS = "$pwd\deps"
+          $Env:PKG_CONFIG_PATH = "$Env:FRIDA_PREFIX\lib\pkgconfig"
+          function Run {
+            param(
+              [Parameter(Mandatory)]
+              [string] $FilePath,
+              [Parameter(ValueFromRemainingArguments = $true)]
+              [string[]] $Argv
+            )
+            $p = Start-Process -FilePath $FilePath -ArgumentList $Argv -NoNewWindow -Wait -PassThru
+            if ($p.ExitCode -ne 0) {
+              throw "'$FilePath $($Argv -join ' ')' failed with exit status $($p.ExitCode)"
+            }
+          }
+          Run python .\tools\ensure-submodules.py frida-node
+          cd subprojects\frida-node
+          Run npm.cmd version $Env:FRIDA_VERSION
+          Run .\configure `
+              --prefix=$Env:FRIDA_PREFIX `
+              --host=windows-arm64
+          Run .\make prebuild
+          New-Item -ItemType Directory -Path $installdir
+          Copy-Item .\build\*.tar.gz -Destination $installdir
+      - name: Upload Node.js bindings
+        uses: actions/upload-artifact@v7
+        with:
+          name: frida-node-windows-arm64
+          path: ${{ env.FRIDA_PREFIX }}/prebuilds/*.tar.gz
 
   frida-macos:
     needs: sdk-macos
@@ -974,7 +1175,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Check out repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Set up environment
@@ -990,7 +1191,7 @@ jobs:
       - name: Grab frida-core
         run: python tools/ensure-submodules.py frida-core
       - name: Install Go toolchain
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: ${{ env.FRIDA_COMPILER_MOD }}
           cache-dependency-path: ${{ env.FRIDA_COMPILER_MOD }}
@@ -1011,7 +1212,6 @@ jobs:
           --enable-portal
           --enable-inject
           --enable-frida-python
-          --enable-frida-swift
           --
           -Dfrida_qml=${{ matrix.arch != 'arm64e' && 'enabled' || 'disabled' }}
           -Dfrida-gum:graft_tool=enabled
@@ -1023,53 +1223,47 @@ jobs:
       - name: Install
         run: make install
       - name: Upload Gum devkit
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-gum-devkit-macos-${{ matrix.arch }}
-          path: ${{ env.FRIDA_PREFIX }}/lib/frida/devkits/gum/
+          path: ${{ env.FRIDA_PREFIX }}/lib/frida-1.0/devkits/gum/
       - name: Upload gum-graft
         if: matrix.arch != 'arm64e'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: gum-graft-macos-${{ matrix.arch }}
           path: ${{ env.FRIDA_PREFIX }}/bin/gum-graft
       - name: Upload GumJS devkit
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-gumjs-devkit-macos-${{ matrix.arch }}
-          path: ${{ env.FRIDA_PREFIX }}/lib/frida/devkits/gumjs/
+          path: ${{ env.FRIDA_PREFIX }}/lib/frida-1.0/devkits/gumjs/
       - name: Upload Core devkit
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-core-devkit-macos-${{ matrix.arch }}
-          path: ${{ env.FRIDA_PREFIX }}/lib/frida/devkits/core/
+          path: ${{ env.FRIDA_PREFIX }}/lib/frida-1.0/devkits/core/
       - name: Upload frida-server
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-server-macos-${{ matrix.arch }}
           path: ${{ env.FRIDA_PREFIX }}/bin/frida-server
       - name: Upload frida-portal
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-portal-macos-${{ matrix.arch }}
           path: ${{ env.FRIDA_PREFIX }}/bin/frida-portal
       - name: Upload frida-inject
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-inject-macos-${{ matrix.arch }}
           path: ${{ env.FRIDA_PREFIX }}/bin/frida-inject
       - name: Upload frida-gadget
         if: matrix.arch != 'arm64'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-gadget-macos-${{ matrix.arch }}
-          path: ${{ env.FRIDA_PREFIX }}/lib/frida/frida-gadget.dylib
-      - name: Upload Swift bindings
-        if: matrix.arch != 'arm64e'
-        uses: actions/upload-artifact@v4
-        with:
-          name: frida-swift-macos-${{ matrix.arch }}
-          path: ${{ env.FRIDA_PREFIX }}/Frameworks/
+          path: ${{ env.FRIDA_PREFIX }}/lib/frida-1.0/frida-gadget.dylib
       - name: Package Python bindings
         run: |
           export FRIDA_EXTENSION=$(find "$FRIDA_PREFIX" -name _frida.abi3.so)
@@ -1085,7 +1279,7 @@ jobs:
           cd subprojects/frida-python
           pip wheel -w "$FRIDA_PREFIX/wheels" --no-deps .
       - name: Upload Python bindings
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-python-macos-${{ matrix.arch }}
           path: ${{ env.FRIDA_PREFIX }}/wheels/*.whl
@@ -1107,13 +1301,13 @@ jobs:
         shell: zsh {0}
       - name: Upload Node.js bindings
         if: matrix.arch != 'arm64e'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-node-macos-${{ matrix.arch }}
           path: ${{ env.FRIDA_PREFIX }}/prebuilds/*.tar.gz
       - name: Upload QML bindings
         if: matrix.arch != 'arm64e'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-qml-macos-${{ matrix.arch }}
           path: ${{ env.FRIDA_PREFIX }}/lib/qml/
@@ -1128,7 +1322,7 @@ jobs:
     container: ghcr.io/frida/x-tools-linux-${{ matrix.arch }}:latest
     steps:
       - name: Check out repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Set up environment
@@ -1141,7 +1335,7 @@ jobs:
       - name: Grab frida-core
         run: python tools/ensure-submodules.py frida-core
       - name: Install Go toolchain
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: ${{ env.FRIDA_COMPILER_MOD }}
           cache-dependency-path: ${{ env.FRIDA_COMPILER_MOD }}
@@ -1182,47 +1376,47 @@ jobs:
       - name: Install
         run: make install
       - name: Upload Gum devkit
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-gum-devkit-linux-${{ matrix.arch }}
-          path: ${{ env.FRIDA_PREFIX }}/lib/frida/devkits/gum/
+          path: ${{ env.FRIDA_PREFIX }}/lib/frida-1.0/devkits/gum/
       - name: Upload GumJS devkit
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-gumjs-devkit-linux-${{ matrix.arch }}
-          path: ${{ env.FRIDA_PREFIX }}/lib/frida/devkits/gumjs/
+          path: ${{ env.FRIDA_PREFIX }}/lib/frida-1.0/devkits/gumjs/
       - name: Upload Core devkit
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-core-devkit-linux-${{ matrix.arch }}
-          path: ${{ env.FRIDA_PREFIX }}/lib/frida/devkits/core/
+          path: ${{ env.FRIDA_PREFIX }}/lib/frida-1.0/devkits/core/
       - name: Upload frida-server
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-server-linux-${{ matrix.arch }}
           path: ${{ env.FRIDA_PREFIX }}/bin/frida-server
       - name: Upload frida-portal
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-portal-linux-${{ matrix.arch }}
           path: ${{ env.FRIDA_PREFIX }}/bin/frida-portal
       - name: Upload frida-inject
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-inject-linux-${{ matrix.arch }}
           path: ${{ env.FRIDA_PREFIX }}/bin/frida-inject
       - name: Upload 32-bit frida-gadget
         if: ${{ !contains(matrix.arch, '64') }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-gadget-linux-${{ matrix.arch }}
-          path: ${{ env.FRIDA_PREFIX }}/lib/frida/32/frida-gadget.so
+          path: ${{ env.FRIDA_PREFIX }}/lib/frida-1.0/32/frida-gadget.so
       - name: Upload 64-bit frida-gadget
         if: ${{ contains(matrix.arch, '64') }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-gadget-linux-${{ matrix.arch }}
-          path: ${{ env.FRIDA_PREFIX }}/lib/frida/64/frida-gadget.so
+          path: ${{ env.FRIDA_PREFIX }}/lib/frida-1.0/64/frida-gadget.so
       - name: Package Python bindings
         run: |
           export FRIDA_EXTENSION=$(find "$FRIDA_PREFIX" -name _frida.abi3.so)
@@ -1264,7 +1458,7 @@ jobs:
           done
         shell: bash
       - name: Upload Python bindings
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-python-linux-${{ matrix.arch }}
           path: ${{ env.FRIDA_PREFIX }}/wheels/*.whl
@@ -1286,13 +1480,13 @@ jobs:
         shell: bash
       - name: Upload Node.js bindings
         if: ${{ !(startsWith(matrix.arch, 'mips') || endsWith(matrix.arch, '-musl') || matrix.arch == 'armbe8' || matrix.arch == 'arm64be') }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-node-linux-${{ matrix.arch }}
           path: ${{ env.FRIDA_PREFIX }}/prebuilds/*.tar.gz
       - name: Upload QML bindings
         if: matrix.arch == 'x86_64'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-qml-linux-${{ matrix.arch }}
           path: ${{ env.FRIDA_PREFIX }}/lib/qml/
@@ -1308,7 +1502,7 @@ jobs:
       XCODE11: /Applications/Xcode_11.7.app
     steps:
       - name: Check out repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Set up environment
@@ -1324,7 +1518,7 @@ jobs:
       - name: Grab frida-core
         run: python tools/ensure-submodules.py frida-core
       - name: Install Go toolchain
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: ${{ env.FRIDA_COMPILER_MOD }}
           cache-dependency-path: ${{ env.FRIDA_COMPILER_MOD }}
@@ -1344,56 +1538,56 @@ jobs:
       - name: Install
         run: DESTDIR="$FRIDA_PREFIX" make install
       - name: Upload Gum devkit
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-gum-devkit-ios-${{ matrix.arch }}
-          path: ${{ env.FRIDA_PREFIX }}/usr/lib/frida/devkits/gum/
+          path: ${{ env.FRIDA_PREFIX }}/usr/lib/frida-1.0/devkits/gum/
       - name: Upload GumJS devkit
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-gumjs-devkit-ios-${{ matrix.arch }}
-          path: ${{ env.FRIDA_PREFIX }}/usr/lib/frida/devkits/gumjs/
+          path: ${{ env.FRIDA_PREFIX }}/usr/lib/frida-1.0/devkits/gumjs/
       - name: Upload Core devkit
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-core-devkit-ios-${{ matrix.arch }}
-          path: ${{ env.FRIDA_PREFIX }}/usr/lib/frida/devkits/core/
+          path: ${{ env.FRIDA_PREFIX }}/usr/lib/frida-1.0/devkits/core/
       - name: Upload frida-server
         if: ${{ matrix.arch != 'arm64' && !endsWith(matrix.arch, '-simulator') }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-server-ios-${{ matrix.arch }}
           path: ${{ env.FRIDA_PREFIX }}/usr/bin/frida-server
       - name: Upload frida-portal
         if: ${{ !endsWith(matrix.arch, '-simulator') }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-portal-ios-${{ matrix.arch }}
           path: ${{ env.FRIDA_PREFIX }}/usr/bin/frida-portal
       - name: Upload frida-inject
         if: ${{ !endsWith(matrix.arch, '-simulator') }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-inject-ios-${{ matrix.arch }}
           path: ${{ env.FRIDA_PREFIX }}/usr/bin/frida-inject
       - name: Upload frida-helper
         if: ${{ matrix.arch != 'arm64' && !endsWith(matrix.arch, '-simulator') }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-helper-ios-${{ matrix.arch }}
-          path: ${{ env.FRIDA_PREFIX }}/usr/lib/frida/frida-helper
+          path: ${{ env.FRIDA_PREFIX }}/usr/lib/frida-1.0/frida-helper
       - name: Upload frida-agent
         if: ${{ matrix.arch != 'arm64' && !endsWith(matrix.arch, '-simulator') }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-agent-ios-${{ matrix.arch }}
-          path: ${{ env.FRIDA_PREFIX }}/usr/lib/frida/frida-agent.dylib
+          path: ${{ env.FRIDA_PREFIX }}/usr/lib/frida-1.0/frida-agent.dylib
       - name: Upload frida-gadget
         if: matrix.arch != 'arm64'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-gadget-ios-${{ matrix.arch }}
-          path: ${{ env.FRIDA_PREFIX }}/usr/lib/frida/frida-gadget.dylib
+          path: ${{ env.FRIDA_PREFIX }}/usr/lib/frida-1.0/frida-gadget.dylib
 
   frida-watchos:
     needs: [sdk-macos, sdk-watchos]
@@ -1404,7 +1598,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Check out repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Set up environment
@@ -1430,25 +1624,25 @@ jobs:
       - name: Install
         run: make install
       - name: Upload Gum devkit
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-gum-devkit-watchos-${{ matrix.arch }}
-          path: ${{ env.FRIDA_PREFIX }}/lib/frida/devkits/gum/
+          path: ${{ env.FRIDA_PREFIX }}/lib/frida-1.0/devkits/gum/
       - name: Upload GumJS devkit
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-gumjs-devkit-watchos-${{ matrix.arch }}
-          path: ${{ env.FRIDA_PREFIX }}/lib/frida/devkits/gumjs/
+          path: ${{ env.FRIDA_PREFIX }}/lib/frida-1.0/devkits/gumjs/
       - name: Upload Core devkit
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-core-devkit-watchos-${{ matrix.arch }}
-          path: ${{ env.FRIDA_PREFIX }}/lib/frida/devkits/core/
+          path: ${{ env.FRIDA_PREFIX }}/lib/frida-1.0/devkits/core/
       - name: Upload frida-gadget
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-gadget-watchos-${{ matrix.arch }}
-          path: ${{ env.FRIDA_PREFIX }}/lib/frida/frida-gadget.dylib
+          path: ${{ env.FRIDA_PREFIX }}/lib/frida-1.0/frida-gadget.dylib
 
   frida-tvos:
     needs: [sdk-macos, sdk-tvos]
@@ -1459,7 +1653,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Check out repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Set up environment
@@ -1489,55 +1683,55 @@ jobs:
       - name: Install
         run: DESTDIR="$FRIDA_PREFIX" make install
       - name: Upload Gum devkit
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-gum-devkit-tvos-${{ matrix.arch }}
-          path: ${{ env.FRIDA_PREFIX }}/usr/lib/frida/devkits/gum/
+          path: ${{ env.FRIDA_PREFIX }}/usr/lib/frida-1.0/devkits/gum/
       - name: Upload GumJS devkit
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-gumjs-devkit-tvos-${{ matrix.arch }}
-          path: ${{ env.FRIDA_PREFIX }}/usr/lib/frida/devkits/gumjs/
+          path: ${{ env.FRIDA_PREFIX }}/usr/lib/frida-1.0/devkits/gumjs/
       - name: Upload Core devkit
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-core-devkit-tvos-${{ matrix.arch }}
-          path: ${{ env.FRIDA_PREFIX }}/usr/lib/frida/devkits/core/
+          path: ${{ env.FRIDA_PREFIX }}/usr/lib/frida-1.0/devkits/core/
       - name: Upload frida-server
         if: ${{ !endsWith(matrix.arch, '-simulator') }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-server-tvos-${{ matrix.arch }}
           path: ${{ env.FRIDA_PREFIX }}/usr/bin/frida-server
       - name: Upload frida-portal
         if: ${{ !endsWith(matrix.arch, '-simulator') }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-portal-tvos-${{ matrix.arch }}
           path: ${{ env.FRIDA_PREFIX }}/usr/bin/frida-portal
       - name: Upload frida-inject
         if: ${{ !endsWith(matrix.arch, '-simulator') }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-inject-tvos-${{ matrix.arch }}
           path: ${{ env.FRIDA_PREFIX }}/usr/bin/frida-inject
       - name: Upload frida-helper
         if: ${{ !endsWith(matrix.arch, '-simulator') }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-helper-tvos-${{ matrix.arch }}
-          path: ${{ env.FRIDA_PREFIX }}/usr/lib/frida/frida-helper
+          path: ${{ env.FRIDA_PREFIX }}/usr/lib/frida-1.0/frida-helper
       - name: Upload frida-agent
         if: ${{ !endsWith(matrix.arch, '-simulator') }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-agent-tvos-${{ matrix.arch }}
-          path: ${{ env.FRIDA_PREFIX }}/usr/lib/frida/frida-agent.dylib
+          path: ${{ env.FRIDA_PREFIX }}/usr/lib/frida-1.0/frida-agent.dylib
       - name: Upload frida-gadget
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-gadget-tvos-${{ matrix.arch }}
-          path: ${{ env.FRIDA_PREFIX }}/usr/lib/frida/frida-gadget.dylib
+          path: ${{ env.FRIDA_PREFIX }}/usr/lib/frida-1.0/frida-gadget.dylib
 
   frida-android:
     needs: [sdk-linux, sdk-android-32, sdk-android-64]
@@ -1548,7 +1742,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Set up environment
@@ -1561,7 +1755,7 @@ jobs:
       - name: Grab frida-core
         run: python tools/ensure-submodules.py frida-core
       - name: Install Go toolchain
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: ${{ env.FRIDA_COMPILER_MOD }}
           cache-dependency-path: ${{ env.FRIDA_COMPILER_MOD }}
@@ -1588,47 +1782,47 @@ jobs:
       - name: Install
         run: make install
       - name: Upload Gum devkit
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-gum-devkit-android-${{ matrix.arch }}
-          path: ${{ env.FRIDA_PREFIX }}/lib/frida/devkits/gum/
+          path: ${{ env.FRIDA_PREFIX }}/lib/frida-1.0/devkits/gum/
       - name: Upload GumJS devkit
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-gumjs-devkit-android-${{ matrix.arch }}
-          path: ${{ env.FRIDA_PREFIX }}/lib/frida/devkits/gumjs/
+          path: ${{ env.FRIDA_PREFIX }}/lib/frida-1.0/devkits/gumjs/
       - name: Upload Core devkit
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-core-devkit-android-${{ matrix.arch }}
-          path: ${{ env.FRIDA_PREFIX }}/lib/frida/devkits/core/
+          path: ${{ env.FRIDA_PREFIX }}/lib/frida-1.0/devkits/core/
       - name: Upload frida-server
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-server-android-${{ matrix.arch }}
           path: ${{ env.FRIDA_PREFIX }}/bin/frida-server
       - name: Upload frida-portal
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-portal-android-${{ matrix.arch }}
           path: ${{ env.FRIDA_PREFIX }}/bin/frida-portal
       - name: Upload frida-inject
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-inject-android-${{ matrix.arch }}
           path: ${{ env.FRIDA_PREFIX }}/bin/frida-inject
       - name: Upload 32-bit frida-gadget
         if: ${{ !contains(matrix.arch, '64') }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-gadget-android-${{ matrix.arch }}
-          path: ${{ env.FRIDA_PREFIX }}/lib/frida/32/frida-gadget.so
+          path: ${{ env.FRIDA_PREFIX }}/lib/frida-1.0/32/frida-gadget.so
       - name: Upload 64-bit frida-gadget
         if: ${{ contains(matrix.arch, '64') }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-gadget-android-${{ matrix.arch }}
-          path: ${{ env.FRIDA_PREFIX }}/lib/frida/64/frida-gadget.so
+          path: ${{ env.FRIDA_PREFIX }}/lib/frida-1.0/64/frida-gadget.so
 
   frida-qnx:
     runs-on: ubuntu-latest
@@ -1636,7 +1830,7 @@ jobs:
     container: ghcr.io/frida/qnx-tools:latest
     steps:
       - name: Check out repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Set up environment
@@ -1664,40 +1858,376 @@ jobs:
       - name: Install
         run: make install
       - name: Upload Gum devkit
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-gum-devkit-qnx-armeabi
-          path: ${{ env.FRIDA_PREFIX }}/lib/frida/devkits/gum/
+          path: ${{ env.FRIDA_PREFIX }}/lib/frida-1.0/devkits/gum/
       - name: Upload GumJS devkit
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-gumjs-devkit-qnx-armeabi
-          path: ${{ env.FRIDA_PREFIX }}/lib/frida/devkits/gumjs/
+          path: ${{ env.FRIDA_PREFIX }}/lib/frida-1.0/devkits/gumjs/
       - name: Upload Core devkit
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-core-devkit-qnx-armeabi
-          path: ${{ env.FRIDA_PREFIX }}/lib/frida/devkits/core/
+          path: ${{ env.FRIDA_PREFIX }}/lib/frida-1.0/devkits/core/
       - name: Upload frida-server
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-server-qnx-armeabi
           path: ${{ env.FRIDA_PREFIX }}/bin/frida-server
       - name: Upload frida-portal
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-portal-qnx-armeabi
           path: ${{ env.FRIDA_PREFIX }}/bin/frida-portal
       - name: Upload frida-inject
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-inject-qnx-armeabi
           path: ${{ env.FRIDA_PREFIX }}/bin/frida-inject
       - name: Upload frida-gadget
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frida-gadget-qnx-armeabi
-          path: ${{ env.FRIDA_PREFIX }}/lib/frida/32/frida-gadget.so
+          path: ${{ env.FRIDA_PREFIX }}/lib/frida-1.0/32/frida-gadget.so
+
+  frida-prospero:
+    runs-on: ubuntu-latest
+    needs: [sdk-linux, sdk-prospero]
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Set up environment
+        uses: ./.github/actions/setup-linux-env
+        with:
+          aws-access-key-id: ${{ secrets.S3_ACCESS_KEY }}
+          aws-secret-access-key: ${{ secrets.S3_SECRET_KEY }}
+          cloudflare-email: ${{ secrets.CF_EMAIL }}
+          cloudflare-token: ${{ secrets.CF_TOKEN }}
+      - name: Grab frida-core
+        run: python tools/ensure-submodules.py frida-core
+      - name: Install Go toolchain
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: ${{ env.FRIDA_COMPILER_MOD }}
+          cache-dependency-path: ${{ env.FRIDA_COMPILER_MOD }}
+      - name: Set up C toolchain
+        uses: ./.github/actions/setup-llvm
+      - name: Set up PS5 payload SDK
+        uses: ./.github/actions/setup-prospero-sdk
+        with:
+          version: ${{ env.PS5_PAYLOAD_SDK_VERSION }}
+      - name: Configure
+        run: >-
+          ./configure
+          "--prefix=$FRIDA_PREFIX"
+          --host=freebsd-x86_64-prospero
+          --enable-portal
+          --
+          -Dfrida-gum:devkits=gum,gumjs
+          -Dfrida-core:devkits=core
+      - name: Compile
+        run: make
+      - name: Install
+        run: make install
+      - name: Upload Gum devkit
+        uses: actions/upload-artifact@v7
+        with:
+          name: frida-gum-devkit-prospero-x86_64
+          path: ${{ env.FRIDA_PREFIX }}/lib/frida-1.0/devkits/gum/
+      - name: Upload GumJS devkit
+        uses: actions/upload-artifact@v7
+        with:
+          name: frida-gumjs-devkit-prospero-x86_64
+          path: ${{ env.FRIDA_PREFIX }}/lib/frida-1.0/devkits/gumjs/
+      - name: Upload Core devkit
+        uses: actions/upload-artifact@v7
+        with:
+          name: frida-core-devkit-prospero-x86_64
+          path: ${{ env.FRIDA_PREFIX }}/lib/frida-1.0/devkits/core/
+      - name: Upload frida-server
+        uses: actions/upload-artifact@v7
+        with:
+          name: frida-server-prospero-x86_64
+          path: ${{ env.FRIDA_PREFIX }}/bin/frida-server
+      - name: Upload frida-portal
+        uses: actions/upload-artifact@v7
+        with:
+          name: frida-portal-prospero-x86_64
+          path: ${{ env.FRIDA_PREFIX }}/bin/frida-portal
+      - name: Upload frida-inject
+        uses: actions/upload-artifact@v7
+        with:
+          name: frida-inject-prospero-x86_64
+          path: ${{ env.FRIDA_PREFIX }}/bin/frida-inject
+      - name: Upload frida-gadget
+        uses: actions/upload-artifact@v7
+        with:
+          name: frida-gadget-prospero-x86_64
+          path: ${{ env.FRIDA_PREFIX }}/lib/frida-1.0/64/frida-gadget.so
+
+  frida-gum-none:
+    needs: [sdk-linux, sdk-none]
+    strategy:
+      matrix:
+        machine:
+          - none-x86-softfloat_pic
+          - none-x86_64-softfloat_pic
+          - none-x86_64-softfloat_pic_msabi
+          - none-arm-softfloat_pic
+          - none-arm64-softfloat_pic
+      fail-fast: false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v7
+      - name: Set up environment
+        uses: ./.github/actions/setup-linux-env
+        with:
+          aws-access-key-id: ${{ secrets.S3_ACCESS_KEY }}
+          aws-secret-access-key: ${{ secrets.S3_SECRET_KEY }}
+          cloudflare-email: ${{ secrets.CF_EMAIL }}
+          cloudflare-token: ${{ secrets.CF_TOKEN }}
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Grab frida-gum
+        run: python tools/ensure-submodules.py frida-gum
+      - name: Set up C toolchain
+        uses: ./.github/actions/setup-llvm
+      - name: Configure Gum
+        working-directory: subprojects/frida-gum
+        run: >-
+          ./configure
+          --host=${{ matrix.machine }}
+          --enable-gumjs
+          --with-devkits=gum,gumjs
+          --with-devkit-symbol-scope=original
+        env:
+          CC: clang
+          CXX: clang++
+      - name: Compile
+        working-directory: subprojects/frida-gum
+        run: make
+      - name: Upload Gum devkit
+        uses: actions/upload-artifact@v7
+        with:
+          name: frida-gum-devkit-${{ matrix.machine }}
+          path: subprojects/frida-gum/build/gum/devkit/
+      - name: Upload GumJS devkit
+        uses: actions/upload-artifact@v7
+        with:
+          name: frida-gumjs-devkit-${{ matrix.machine }}
+          path: subprojects/frida-gum/build/bindings/gumjs/devkit/
+
+  sdk-macos-kernel:
+    needs: toolchain-macos
+    runs-on: macos-latest
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v7
+      - name: Set up environment
+        uses: ./.github/actions/setup-macos-env
+        with:
+          certificates-p12: ${{ secrets.APPLE_CERTIFICATES_P12 }}
+          certificates-password: ${{ secrets.APPLE_CERTIFICATES_PASSWORD }}
+          keychain-password: ${{ secrets.APPLE_KEYCHAIN_PASSWORD }}
+          aws-access-key-id: ${{ secrets.S3_ACCESS_KEY }}
+          aws-secret-access-key: ${{ secrets.S3_SECRET_KEY }}
+          cloudflare-email: ${{ secrets.CF_EMAIL }}
+          cloudflare-token: ${{ secrets.CF_TOKEN }}
+      - name: Roll SDK
+        run: releng/deps.py roll sdk macos-arm64e-kernel --activate
+
+  frida-gum-macos-kernel:
+    needs: [sdk-macos, sdk-macos-kernel]
+    runs-on: macos-latest
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v7
+      - name: Set up environment
+        uses: ./.github/actions/setup-macos-env
+        with:
+          certificates-p12: ${{ secrets.APPLE_CERTIFICATES_P12 }}
+          certificates-password: ${{ secrets.APPLE_CERTIFICATES_PASSWORD }}
+          keychain-password: ${{ secrets.APPLE_KEYCHAIN_PASSWORD }}
+          aws-access-key-id: ${{ secrets.S3_ACCESS_KEY }}
+          aws-secret-access-key: ${{ secrets.S3_SECRET_KEY }}
+          cloudflare-email: ${{ secrets.CF_EMAIL }}
+          cloudflare-token: ${{ secrets.CF_TOKEN }}
+      - name: Grab frida-gum
+        run: python tools/ensure-submodules.py frida-gum
+      - name: Configure Gum
+        working-directory: subprojects/frida-gum
+        run: >-
+          ./configure
+          --host=macos-arm64e-kernel
+          --enable-gumjs
+          --with-devkits=gumjs
+          --with-devkit-symbol-scope=original
+        env:
+          FRIDA_DEPS: ${{ runner.workspace }}/deps
+      - name: Compile
+        working-directory: subprojects/frida-gum
+        run: make
+        env:
+          FRIDA_DEPS: ${{ runner.workspace }}/deps
+      - name: Upload GumJS devkit
+        uses: actions/upload-artifact@v7
+        with:
+          name: frida-gumjs-devkit-macos-arm64e-kernel
+          path: subprojects/frida-gum/build/bindings/gumjs/devkit/
+
+  frida-barebone-agent-kext:
+    needs: frida-gum-macos-kernel
+    runs-on: macos-latest
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Grab frida-core
+        run: python tools/ensure-submodules.py frida-core
+      - name: Detect version
+        run: |
+          version=$(releng/frida_version.py)
+          test -n "$version"
+          echo "FRIDA_VERSION=$version" >> $GITHUB_ENV
+      - name: Fetch the SDK
+        run: releng/deps.py sync sdk macos-arm64e-kernel $FRIDA_SDK
+        env:
+          FRIDA_SDK: ${{ runner.workspace }}/sdk-macos-arm64e-kernel
+      - name: Set up Rust
+        run: rustup component add rust-src
+      - name: Download GumJS devkit
+        uses: actions/download-artifact@v8
+        with:
+          name: frida-gumjs-devkit-macos-arm64e-kernel
+          path: ${{ runner.workspace }}/gumjs-devkit
+      - name: Build agent
+        working-directory: subprojects/frida-core/src/barebone/agent/macos
+        run: make
+        env:
+          FRIDA_SDK: ${{ runner.workspace }}/sdk-macos-arm64e-kernel
+          GUMJS_DEVKIT_DIR: ${{ runner.workspace }}/gumjs-devkit
+          FRIDA_VERSION: ${{ env.FRIDA_VERSION }}
+      - name: Upload agent
+        uses: actions/upload-artifact@v7
+        with:
+          name: frida-barebone-agent-xnu-kext-arm64e
+          path: subprojects/frida-core/src/barebone/agent/macos/frida-agent.kext
+
+  frida-barebone-agent-blob:
+    needs: frida-gum-none
+    strategy:
+      matrix:
+        include:
+          - flavor: win9x
+            feature: win9x
+            arch: x86
+            machine: none-x86-softfloat_pic
+            rust_target: i686-unknown-none-pic
+            target_flags: --target ./i686-unknown-none-pic.json -Z json-target-spec
+          - flavor: winnt
+            feature: winnt
+            arch: x86
+            machine: none-x86-softfloat_pic
+            rust_target: i686-unknown-none-pic
+            target_flags: --target ./i686-unknown-none-pic.json -Z json-target-spec
+          - flavor: winnt
+            feature: winnt
+            arch: x86_64
+            machine: none-x86_64-softfloat_pic_msabi
+            rust_target: x86_64-unknown-none-pic
+            target_flags: --target ./x86_64-unknown-none-pic.json -Z json-target-spec
+          - flavor: winnt
+            feature: winnt
+            arch: arm64
+            machine: none-arm64-softfloat_pic
+            rust_target: aarch64-unknown-none-pic
+            target_flags: --target ./aarch64-unknown-none-pic.json -Z json-target-spec
+          - flavor: xnu
+            feature: xnu
+            arch: arm64
+            machine: none-arm64-softfloat_pic
+            rust_target: aarch64-unknown-none-pic
+            target_flags: --target ./aarch64-unknown-none-pic.json -Z json-target-spec
+          - flavor: linux
+            feature: linux-injected
+            arch: x86
+            machine: none-x86-softfloat_pic
+            rust_target: i686-unknown-none-pic
+            target_flags: --target ./i686-unknown-none-pic.json -Z json-target-spec
+          - flavor: linux
+            feature: linux-injected
+            arch: x86_64
+            machine: none-x86_64-softfloat_pic
+            rust_target: x86_64-unknown-none-pic
+            target_flags: --target ./x86_64-unknown-none-pic.json -Z json-target-spec
+          - flavor: linux
+            feature: linux-injected
+            arch: arm
+            machine: none-arm-softfloat_pic
+            rust_target: armv7a-unknown-none-pic
+            target_flags: --target ./armv7a-unknown-none-pic.json -Z json-target-spec
+          - flavor: linux
+            feature: linux-injected
+            arch: arm64
+            machine: none-arm64-softfloat_pic
+            rust_target: aarch64-unknown-none-pic
+            target_flags: --target ./aarch64-unknown-none-pic.json -Z json-target-spec
+      fail-fast: false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Grab frida-core
+        run: python tools/ensure-submodules.py frida-core
+      - name: Detect version
+        run: |
+          version=$(releng/frida_version.py)
+          test -n "$version"
+          echo "FRIDA_VERSION=$version" >> $GITHUB_ENV
+      - name: Set up C toolchain
+        uses: ./.github/actions/setup-llvm
+      - name: Fetch the SDK
+        run: |
+          releng/deps.py sync sdk ${{ matrix.machine }} "$SDK"
+          echo "CC=clang -I$SDK/include -I$SDK/include/glib-2.0 -I$SDK/lib/glib-2.0/include -I$SDK/include/capstone -I$SDK/include/json-glib-1.0" >> $GITHUB_ENV
+          echo "RUSTFLAGS=-L native=$SDK/lib" >> $GITHUB_ENV
+        env:
+          SDK: ${{ runner.workspace }}/sdk-${{ matrix.machine }}
+      - name: Set up Rust
+        run: rustup component add rust-src
+      - name: Download GumJS devkit
+        uses: actions/download-artifact@v8
+        with:
+          name: frida-gumjs-devkit-${{ matrix.machine }}
+          path: ${{ runner.workspace }}/gumjs-devkit
+      - name: Build agent
+        working-directory: subprojects/frida-core/src/barebone/agent
+        run: >-
+          cargo build --release
+          --features ${{ matrix.feature }}
+          ${{ matrix.target_flags }}
+          -Z build-std=core,alloc,compiler_builtins
+          --target-dir target-${{ matrix.flavor }}
+        env:
+          RUSTC_BOOTSTRAP: 1
+          GUMJS_DEVKIT_DIR: ${{ runner.workspace }}/gumjs-devkit
+          FRIDA_VERSION: ${{ env.FRIDA_VERSION }}
+      - name: Upload agent
+        uses: actions/upload-artifact@v7
+        with:
+          name: frida-barebone-agent-${{ matrix.flavor }}-${{ matrix.arch }}
+          path: subprojects/frida-core/src/barebone/agent/target-${{ matrix.flavor }}/${{ matrix.rust_target }}/release/frida-barebone-agent
 
   toolchain-windows:
     strategy:
@@ -1707,7 +2237,7 @@ jobs:
     runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-latest' }}
     steps:
       - name: Check out repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up environment
         uses: ./.github/actions/setup-windows-env
         with:
@@ -1728,7 +2258,7 @@ jobs:
     runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-latest' }}
     steps:
       - name: Check out repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up environment
         uses: ./.github/actions/setup-windows-env
         with:
@@ -1747,7 +2277,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Check out repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up environment
         uses: ./.github/actions/setup-macos-env
         with:
@@ -1770,7 +2300,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Check out repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up environment
         uses: ./.github/actions/setup-macos-env
         with:
@@ -1793,7 +2323,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Check out repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up environment
         uses: ./.github/actions/setup-macos-env
         with:
@@ -1815,7 +2345,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Check out repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up environment
         uses: ./.github/actions/setup-macos-env
         with:
@@ -1837,7 +2367,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Check out repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up environment
         uses: ./.github/actions/setup-macos-env
         with:
@@ -1859,7 +2389,7 @@ jobs:
     container: ghcr.io/frida/x-tools-linux-${{ matrix.arch }}:latest
     steps:
       - name: Check out repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up environment
         uses: ./.github/actions/setup-linux-env
         with:
@@ -1880,7 +2410,7 @@ jobs:
     container: ghcr.io/frida/x-tools-linux-${{ matrix.arch }}:latest
     steps:
       - name: Check out repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up environment
         uses: ./.github/actions/setup-linux-env
         with:
@@ -1907,7 +2437,7 @@ jobs:
     container: ghcr.io/frida/x-tools-linux-x86:latest
     steps:
       - name: Check out repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up environment
         uses: ./.github/actions/setup-linux-env
         with:
@@ -1936,7 +2466,7 @@ jobs:
     container: ghcr.io/frida/x-tools-linux-x86_64:latest
     steps:
       - name: Check out repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up environment
         uses: ./.github/actions/setup-linux-env
         with:
@@ -1954,3 +2484,76 @@ jobs:
         run: releng/deps.py roll sdk android-${{ matrix.arch }} --build=$XTOOLS_HOST --activate
         env:
           ANDROID_NDK_ROOT: ${{ steps.setup-ndk.outputs.ndk-path }}
+
+  sdk-none:
+    needs: toolchain-linux
+    strategy:
+      matrix:
+        machine:
+          - none-x86-softfloat_pic
+          - none-x86_64-softfloat_pic
+          - none-x86_64-softfloat_pic_msabi
+          - none-arm-softfloat_pic
+          - none-arm64-softfloat_pic
+      fail-fast: false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v7
+      - name: Set up environment
+        uses: ./.github/actions/setup-linux-env
+        with:
+          aws-access-key-id: ${{ secrets.S3_ACCESS_KEY }}
+          aws-secret-access-key: ${{ secrets.S3_SECRET_KEY }}
+          cloudflare-email: ${{ secrets.CF_EMAIL }}
+          cloudflare-token: ${{ secrets.CF_TOKEN }}
+      - name: Check whether the SDK is already published
+        id: sdk
+        run: echo "published=$(releng/deps.py published sdk ${{ matrix.machine }})" >> $GITHUB_OUTPUT
+      - name: Set up build prerequisites
+        if: steps.sdk.outputs.published == 'false'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gperf
+          sudo npm install -g cloudflare-cli@5.0.5
+      - name: Set up C toolchain
+        if: steps.sdk.outputs.published == 'false'
+        uses: ./.github/actions/setup-llvm
+      - name: Roll SDK
+        run: releng/deps.py roll sdk ${{ matrix.machine }} --activate
+        env:
+          CC: clang
+          CXX: clang++
+
+  sdk-prospero:
+    needs: toolchain-linux
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v7
+      - name: Set up environment
+        uses: ./.github/actions/setup-linux-env
+        with:
+          aws-access-key-id: ${{ secrets.S3_ACCESS_KEY }}
+          aws-secret-access-key: ${{ secrets.S3_SECRET_KEY }}
+          cloudflare-email: ${{ secrets.CF_EMAIL }}
+          cloudflare-token: ${{ secrets.CF_TOKEN }}
+      - name: Check whether the SDK is already published
+        id: sdk
+        run: echo "published=$(releng/deps.py published sdk freebsd-x86_64-prospero)" >> $GITHUB_OUTPUT
+      - name: Set up build prerequisites
+        if: steps.sdk.outputs.published == 'false'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gperf
+          sudo npm install -g cloudflare-cli@5.0.5
+      - name: Set up C toolchain
+        if: steps.sdk.outputs.published == 'false'
+        uses: ./.github/actions/setup-llvm
+      - name: Set up PS5 payload SDK
+        if: steps.sdk.outputs.published == 'false'
+        uses: ./.github/actions/setup-prospero-sdk
+        with:
+          version: ${{ env.PS5_PAYLOAD_SDK_VERSION }}
+      - name: Roll SDK
+        run: releng/deps.py roll sdk freebsd-x86_64-prospero --activate
