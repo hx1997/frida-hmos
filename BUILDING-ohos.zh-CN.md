@@ -16,12 +16,12 @@
 
 ## 分支
 
-请从 **`frida-hmos/17.2.11`** 构建，它就是默认分支。
+本分支 **`frida-hmos/17.32.2`** 同步上游 17.32.2；原 `frida-hmos/17.2.11` 分支保留。
 
 ## 1. 克隆
 
 ```sh
-git clone https://github.com/hx1997/frida-hmos.git
+git clone --branch frida-hmos/17.32.2 https://github.com/hx1997/frida-hmos.git
 cd frida-hmos
 ```
 
@@ -47,9 +47,15 @@ echo "$CC"                   # .../clang --target=x86_64-linux-ohos
 
 ```sh
 export PATH=/path/to/node18/bin:$PATH
+python3 tools/ensure-submodules.py
+python3 tools/build-ohos-sdk.py
 
 ./configure --host=linux-x86_64-musl      # aarch64 用：--host=linux-arm64-musl
 ```
+
+`build-ohos-sdk.py` 使用当前分支锁定的依赖版本和 OHOS 工具链重建 GLib；
+arm64 还会重建 libffi、usrsctp、libbpf，以匹配 OHOS 的 libc 和原子操作 ABI。
+每个架构首次构建、SDK 或依赖版本变化后运行一次。
 
 - 首次运行会把工具链与 SDK 下载到 `deps/`，之后再复用。
 - 交叉文件（`build/frida-linux-<arch>-musl.txt`）会自动生成，无需手写。
@@ -164,7 +170,7 @@ frida -H 127.0.0.1:37042 -l agent.js
 | configure 期间报 `Compressed file ended before the end-of-stream marker was reached` | 依赖下载被中断：删掉 `deps/_*` 后重新执行 `./configure`。 |
 | `ERROR: Unknown options: "v8"` | 该选项是子项目级的：用 `-Dfrida-gum:v8=disabled` / `=enabled`。 |
 | 链接 agent 时报 `undefined symbol: std::__cxx11...` 或 `std::__n1...` | V8 被打开了；保持关闭。 |
-| `./envsetup.sh: No such file or directory` | 分支不对；请检出 `frida-hmos/17.2.11`。 |
+| `./envsetup.sh: No such file or directory` | 分支不对；请检出 `frida-hmos/17.32.2`。 |
 | 注入 `appspawn` 时报 `bootstrapper failed due to 'libc-unsupported'` | 之前的注入在 `appspawn` 里残留了 `frida-agent-*.so` 的 memfd 映射，导致 libc 探测失败。重启设备（`hdc shell reboot`）后再注入 `appspawn`。 |
 
 ## 已知问题

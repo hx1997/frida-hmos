@@ -16,12 +16,13 @@ This branch targets HarmonyOS / OpenHarmony emulator images and devices.
 
 ## Branch
 
-Build from **`frida-hmos/17.2.11`**, which is the default branch.
+This **`frida-hmos/17.32.2`** branch tracks upstream 17.32.2. The original
+`frida-hmos/17.2.11` branch is retained.
 
 ## 1. Clone
 
 ```sh
-git clone https://github.com/hx1997/frida-hmos.git
+git clone --branch frida-hmos/17.32.2 https://github.com/hx1997/frida-hmos.git
 cd frida-hmos
 ```
 
@@ -48,9 +49,16 @@ and the LLVM binutils for the selected architecture.
 
 ```sh
 export PATH=/path/to/node18/bin:$PATH
+python3 tools/ensure-submodules.py
+python3 tools/build-ohos-sdk.py
 
 ./configure --host=linux-x86_64-musl      # aarch64: --host=linux-arm64-musl
 ```
+
+`build-ohos-sdk.py` rebuilds GLib from the pinned dependency revision with the
+OHOS toolchain. On arm64 it also rebuilds libffi, usrsctp, and libbpf to match
+the OHOS libc and atomic ABI. Run it once per architecture, and again after
+changing the SDK or dependency version.
 
 - The first run downloads the toolchain and SDK into `deps/` and reuses them
   afterwards.
@@ -176,7 +184,7 @@ frida -H 127.0.0.1:37042 -l agent.js
 | `Compressed file ended before the end-of-stream marker was reached` during configure | Interrupted dependency download: remove `deps/_*` and re-run `./configure`. |
 | `ERROR: Unknown options: "v8"` | The option is subproject-scoped: `-Dfrida-gum:v8=disabled` / `=enabled`. |
 | `undefined symbol: std::__cxx11...` or `std::__n1...` at agent link | V8 is enabled; keep it disabled. |
-| `./envsetup.sh: No such file or directory` | Wrong branch; check out `frida-hmos/17.2.11`. |
+| `./envsetup.sh: No such file or directory` | Wrong branch; check out `frida-hmos/17.32.2`. |
 | `bootstrapper failed due to 'libc-unsupported'; please file a bug` when attaching to `appspawn` | A previous injection left a `frida-agent-*.so` memfd mapping in `appspawn`, so libc detection fails. Reboot the device (`hdc shell reboot`) before injecting into `appspawn` again. |
 
 ## Known issues
