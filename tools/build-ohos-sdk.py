@@ -35,7 +35,7 @@ def main():
     for pc in prefix.rglob("*.pc"):
         pc.write_text(pc.read_text().replace("${frida_sdk_prefix}", prefix.as_posix()))
 
-    packages = ["glib"]
+    packages = ["glib", "glib-networking"]
     if arch == "arm64":
         # The generic SDK uses GCC outline atomics unavailable in OHOS Clang.
         packages += ["libffi", "usrsctp", "libbpf"]
@@ -47,6 +47,9 @@ def main():
         revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=source, text=True).strip()
         if revision != pkg.version:
             raise RuntimeError(f"{source}: expected {pkg.version}, found {revision}")
+
+        if name == "glib-networking":
+            configure_ohos_tls(source)
 
         if name == "libbpf":
             # libbpf's vendored Linux socket header omits the OHOS libc's
@@ -73,6 +76,26 @@ def main():
         shutil.copy2(manifest, sdk / "manifest" / manifest.name)
 
     print(f"OHOS SDK ready: {sdk}", flush=True)
+
+
+def configure_ohos_tls(source):
+    path = source / "tls/openssl/gtlsdatabase-openssl.c"
+    text = path.read_text()
+    original = "  ERR_clear_error ();\n  if (!X509_STORE_set_default_paths (store))"
+    replacement = """#ifdef __OHOS__
+  const gchar *ca_dir = g_getenv ("SSL_CERT_DIR");
+  if (ca_dir == NULL)
+    ca_dir = "/system/etc/security/certificates";
+#endif
+
+  ERR_clear_error ();
+#ifdef __OHOS__
+  if (!X509_STORE_load_locations (store, g_getenv ("SSL_CERT_FILE"), ca_dir))
+#else
+  if (!X509_STORE_set_default_paths (store))
+#endif"""
+    if replacement not in text:
+        path.write_text(text.replace(original, replacement))
 
 
 if __name__ == "__main__":

@@ -24,5 +24,5 @@ export NM=${OHOS_SDK}/native/llvm/bin/llvm-nm
 export OBJCOPY=${OHOS_SDK}/native/llvm/bin/llvm-objcopy
 export OBJDUMP=${OHOS_SDK}/native/llvm/bin/llvm-objdump
 export READELF=${OHOS_SDK}/native/llvm/bin/llvm-readelf
-export CFLAGS="-fPIC -D__MUSL__=1 ${OHOS_MARCH}"
-export CXXFLAGS="-fPIC -D__MUSL__=1 ${OHOS_MARCH}"
+export CFLAGS="-fPIC -D__MUSL__=1 -funwind-tables ${OHOS_MARCH}"
+export CXXFLAGS="-fPIC -D__MUSL__=1 -funwind-tables ${OHOS_MARCH}"
