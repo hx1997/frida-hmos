@@ -19,6 +19,21 @@ This branch targets HarmonyOS / OpenHarmony emulator images and devices.
 This **`frida-hmos/17.32.2`** branch tracks upstream 17.32.2. The original
 `frida-hmos/17.2.11` branch is retained.
 
+`deps/` is untracked and its dependency version is pinned by the current
+branch's `releng` submodule, so it does not change when you run `git switch`.
+`frida-hmos/17.32.2` uses the `20261222` dependency set (ngtcp2 1.26,
+`libngtcp2_crypto_ossl`), while `frida-hmos/17.2.11` uses `20250919`
+(ngtcp2 1.0.90, `libngtcp2_crypto_quictls`).
+
+Do not reuse a `deps/` tree from another branch: update the submodules, then
+remove the stale `deps/` contents (safest is `rm -rf deps`; at minimum remove
+the mismatched `deps/sdk-linux-*` and `deps/toolchain-linux-x86_64` directories
+plus locally cached `deps/sdk-*.tar.xz` / `deps/toolchain-*.tar.xz` archives),
+and re-run `tools/build-ohos-sdk.py` and `./configure` from section 3.
+Otherwise configure may report missing `libngtcp2_crypto_quictls` /
+`libngtcp2_crypto_ossl`, or Meson may fail with `Tried to override dependency
+'libngtcp2'`.
+
 ## 1. Clone
 
 ```sh
@@ -42,8 +57,8 @@ echo "$CC"                   # .../clang --target=x86_64-linux-ohos
 ```
 
 `OHOS_SDK` must contain `native/llvm`; `envsetup.sh` stops with a clear message
-otherwise. It exports `CC`, `CXX`, `CFLAGS`, `CXXFLAGS` (including `-D__MUSL__=1`)
-and the LLVM binutils for the selected architecture.
+otherwise. It exports `CC`, `CXX`, `CFLAGS`, `CXXFLAGS` (including `-D__MUSL__=1` and
+`-funwind-tables`) and the LLVM binutils for the selected architecture.
 
 ## 3. Configure
 
@@ -55,10 +70,11 @@ python3 tools/build-ohos-sdk.py
 ./configure --host=linux-x86_64-musl      # aarch64: --host=linux-arm64-musl
 ```
 
-`build-ohos-sdk.py` rebuilds GLib from the pinned dependency revision with the
-OHOS toolchain. On arm64 it also rebuilds libffi, usrsctp, and libbpf to match
-the OHOS libc and atomic ABI. Run it once per architecture, and again after
-changing the SDK or dependency version.
+`build-ohos-sdk.py` rebuilds GLib and glib-networking (patched to load CA
+certificates from `/system/etc/security/certificates`) from the pinned
+dependency revisions with the OHOS toolchain. On arm64 it also rebuilds libffi,
+usrsctp, and libbpf to match the OHOS libc and atomic ABI. Run it once per
+architecture, and again after changing the SDK or dependency version.
 
 - The first run downloads the toolchain and SDK into `deps/` and reuses them
   afterwards.
@@ -182,6 +198,7 @@ frida -H 127.0.0.1:37042 -l agent.js
 | `envsetup: OHOS_SDK does not point at an OpenHarmony Native SDK` | Point `OHOS_SDK` at the SDK root that contains `native/llvm`. |
 | `Need Node.js >= 18.0.0 to process JavaScript code at build time` | Put a Node >= 18 first in `PATH`. |
 | `Compressed file ended before the end-of-stream marker was reached` during configure | Interrupted dependency download: remove `deps/_*` and re-run `./configure`. |
+| configure reports missing `libngtcp2_crypto_quictls` / `libngtcp2_crypto_ossl`, or Meson fails with `Tried to override dependency 'libngtcp2'` | `deps/` comes from another branch, or a mismatched local `deps/sdk-*.tar.xz` is present. After switching branches, remove the old `deps/` contents and re-run `tools/build-ohos-sdk.py` and `./configure` from section 3. |
 | `ERROR: Unknown options: "v8"` | The option is subproject-scoped: `-Dfrida-gum:v8=disabled` / `=enabled`. |
 | `undefined symbol: std::__cxx11...` or `std::__n1...` at agent link | V8 is enabled; keep it disabled. |
 | `./envsetup.sh: No such file or directory` | Wrong branch; check out `frida-hmos/17.32.2`. |
@@ -192,5 +209,4 @@ frida -H 127.0.0.1:37042 -l agent.js
 | Symptom | Cause / workaround |
 | --- | --- |
 | Spawn reports success and the agent runs, but the app process exits right after (`exit with code:0`, `AppMS: Kill Reason:app exit` with `FOREGROUND=0`; on OHOS 7.0 `SCBSPVM: onTerminateScene ... isSessionException=true` also appears) | The device is locked. Starting a UIAbility while the lock screen is up makes the system tear the scene down again. Unlock before spawning, e.g. `hdc shell uitest uiInput swipe 600 2200 600 600 300`, or unlock by hand. A just-booted emulator is locked even when it looks ready, so unlock it once after boot; retrying the spawn after unlocking succeeds. |
-| `frida -F` fails with `Unable to get frontmost application: not implemented`, and `frida-ps -a` prints `No running applications.` | Frontmost/application lookup is Android-only in the Linux host: the generic path returns `FRIDA_ERROR_NOT_SUPPORTED` (`src/linux/system-linux.c`) and `enumerate_applications()` returns an empty list (`src/linux/linux-host-session.vala`). Attach to or spawn a specific app instead: `frida -p $(pidof <bundle>)` or `frida -f <bundle>`. Plain process listing (`frida-ps`) works. |
-| The agent mapping stays in the target process after the session ends instead of being unloaded (`unload_policy` is forced to `RESIDENT` on musl) | musl does not run Frida's library teardown on `dlclose()`: `_frida_agent_environment_deinit()` is compiled out under `#ifndef HAVE_MUSL`, so GLib's pthread TLS destructor still points into the unloaded agent and a thread exiting after detach crashes the app (`pthread_exit` jumping into unmapped memory). Until a musl-safe teardown exists, `agent.vala` keeps the unload policy at `RESIDENT`, so the mapping is retained and the process stays alive; memory is not reclaimed on detach. |
+| `frida -F` fails with `Unable to get frontmost application: not implemented`, and `frida-ps -a` prints `No running applications.` | Frontmost/application lookup is Android-only in the Linux host: the generic path returns `FRIDA_ERROR_NOT_SUPPORTED` (`src/linux/system-linux.c`) and `enumerate_applications()` returns an empty list (`src/linux/hmos-host-session.vala`). Attach to or spawn a specific app instead: `frida -p $(pidof <bundle>)` or `frida -f <bundle>`. Plain process listing (`frida-ps`) works. |

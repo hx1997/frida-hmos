@@ -18,6 +18,18 @@
 
 本分支 **`frida-hmos/17.32.2`** 同步上游 17.32.2；原 `frida-hmos/17.2.11` 分支保留。
 
+`deps/` 不被 Git 跟踪，且依赖版本由当前分支的 `releng` 子模块锁定，不会随
+`git switch` 一起切换。`frida-hmos/17.32.2` 使用 `20261222` 依赖（ngtcp2 1.26，
+`libngtcp2_crypto_ossl`），`frida-hmos/17.2.11` 使用 `20250919` 依赖（ngtcp2
+1.0.90，`libngtcp2_crypto_quictls`）。
+
+切换分支后不要复用旧 `deps/`：先更新子模块，再删除旧 `deps/`（最稳妥是直接
+`rm -rf deps`；至少要删除不匹配的 `deps/sdk-linux-*`、`deps/toolchain-linux-x86_64`
+以及本地缓存的 `deps/sdk-*.tar.xz` / `deps/toolchain-*.tar.xz`），然后按第 3 节
+重新执行 `tools/build-ohos-sdk.py` 和 `./configure`。否则 configure 可能报告缺少
+`libngtcp2_crypto_quictls` / `libngtcp2_crypto_ossl`，或 Meson 报
+`Tried to override dependency 'libngtcp2'`。
+
 ## 1. 克隆
 
 ```sh
@@ -40,8 +52,8 @@ echo "$CC"                   # .../clang --target=x86_64-linux-ohos
 ```
 
 `OHOS_SDK` 必须包含 `native/llvm`，否则 `envsetup.sh` 会直接报错退出。
-它会为所选架构导出 `CC`、`CXX`、`CFLAGS`、`CXXFLAGS`（其中包含 `-D__MUSL__=1`）
-以及各 LLVM binutils。
+它会为所选架构导出 `CC`、`CXX`、`CFLAGS`、`CXXFLAGS`（其中包含 `-D__MUSL__=1` 与
+`-funwind-tables`）以及各 LLVM binutils。
 
 ## 3. 配置
 
@@ -53,9 +65,10 @@ python3 tools/build-ohos-sdk.py
 ./configure --host=linux-x86_64-musl      # aarch64 用：--host=linux-arm64-musl
 ```
 
-`build-ohos-sdk.py` 使用当前分支锁定的依赖版本和 OHOS 工具链重建 GLib；
-arm64 还会重建 libffi、usrsctp、libbpf，以匹配 OHOS 的 libc 和原子操作 ABI。
-每个架构首次构建、SDK 或依赖版本变化后运行一次。
+`build-ohos-sdk.py` 使用当前分支锁定的依赖版本和 OHOS 工具链重建 GLib 与
+glib-networking（并打补丁使其从 `/system/etc/security/certificates` 加载系统 CA
+证书）；arm64 还会重建 libffi、usrsctp、libbpf，以匹配 OHOS 的 libc 和原子操作
+ABI。每个架构首次构建、SDK 或依赖版本变化后运行一次。
 
 - 首次运行会把工具链与 SDK 下载到 `deps/`，之后再复用。
 - 交叉文件（`build/frida-linux-<arch>-musl.txt`）会自动生成，无需手写。
@@ -168,6 +181,7 @@ frida -H 127.0.0.1:37042 -l agent.js
 | `envsetup: OHOS_SDK does not point at an OpenHarmony Native SDK` | 把 `OHOS_SDK` 指向包含 `native/llvm` 的 SDK 根目录。 |
 | `Need Node.js >= 18.0.0 to process JavaScript code at build time` | 把 Node >= 18 放到 `PATH` 最前面。 |
 | configure 期间报 `Compressed file ended before the end-of-stream marker was reached` | 依赖下载被中断：删掉 `deps/_*` 后重新执行 `./configure`。 |
+| configure 报缺少 `libngtcp2_crypto_quictls` / `libngtcp2_crypto_ossl`，或 Meson 报 `Tried to override dependency 'libngtcp2'` | `deps/` 来自另一个分支，或残留了不匹配的本地 `deps/sdk-*.tar.xz`。切换分支后删除旧 `deps/`，按第 3 节重新执行 `tools/build-ohos-sdk.py` 和 `./configure`。 |
 | `ERROR: Unknown options: "v8"` | 该选项是子项目级的：用 `-Dfrida-gum:v8=disabled` / `=enabled`。 |
 | 链接 agent 时报 `undefined symbol: std::__cxx11...` 或 `std::__n1...` | V8 被打开了；保持关闭。 |
 | `./envsetup.sh: No such file or directory` | 分支不对；请检出 `frida-hmos/17.32.2`。 |
@@ -178,5 +192,4 @@ frida -H 127.0.0.1:37042 -l agent.js
 | 现象 | 原因 / 解决办法 |
 | --- | --- |
 | spawn 报成功、脚本也能跑，但应用进程随即退出（`exit with code:0`、`AppMS: Kill Reason:app exit` 且 `FOREGROUND=0`；OHOS 7.0 上还会出现 `SCBSPVM: onTerminateScene ... isSessionException=true`） | 设备处于锁屏状态。锁屏时启动 UIAbility 会被系统判定为非法场景并立即回收。spawn 前先解锁，例如 `hdc shell uitest uiInput swipe 600 2200 600 600 300`，或手动解锁。模拟器刚启动完成时仍处于锁屏（即使看起来已就绪），开机后先解锁一次；解锁后重试 spawn 即可成功。 |
-| `frida -F` 报 `Unable to get frontmost application: not implemented`，`frida-ps -a` 输出 `No running applications.` | Linux host 的前台应用/应用列表查询只对 Android 实现：通用路径直接返回 `FRIDA_ERROR_NOT_SUPPORTED`（`src/linux/system-linux.c`），`enumerate_applications()` 返回空列表（`src/linux/linux-host-session.vala`）。请改为指定应用：`frida -p $(pidof <bundle>)` 或 `frida -f <bundle>`；`frida-ps` 进程列表可正常使用。 |
-| 会话结束后 agent 映射仍保留在目标进程中，而非被卸载（musl 下 `unload_policy` 被强制为 `RESIDENT`） | musl 在 `dlclose()` 时不会执行 Frida 的库清理：`_frida_agent_environment_deinit()` 被 `#ifndef HAVE_MUSL` 整体排除，GLib 的 pthread TLS 析构回调仍指向已卸载的 agent，detach 之后线程退出会跳转到已取消映射的地址导致应用崩溃（`pthread_exit`）。在具备 musl 安全清理之前，`agent.vala` 将 unload policy 保持为 `RESIDENT`，即保留映射、进程保持存活；detach 不会回收该内存。 |
+| `frida -F` 报 `Unable to get frontmost application: not implemented`，`frida-ps -a` 输出 `No running applications.` | Linux host 的前台应用/应用列表查询只对 Android 实现：通用路径直接返回 `FRIDA_ERROR_NOT_SUPPORTED`（`src/linux/system-linux.c`），`enumerate_applications()` 返回空列表（`src/linux/hmos-host-session.vala`）。请改为指定应用：`frida -p $(pidof <bundle>)` 或 `frida -f <bundle>`；`frida-ps` 进程列表可正常使用。 |
