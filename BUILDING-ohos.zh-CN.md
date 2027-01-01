@@ -140,22 +140,6 @@ hdc shell param set persist.sys.prefork.enable false
 hdc shell reboot
 ```
 
-较新的镜像（OHOS 7.0 及以上）上，appspawn 在 fork 子进程前会预加载一批动态库，
-导致子进程里多出一份链接器的整文件映射。bootstrapper 可能把它当成真正的 `libc`，
-从而以 `libc-unsupported` 失败。spawn 之前先关掉该预加载（重启 appspawn 后生效）：
-
-```sh
-hdc shell param set persist.appspawn.preload false
-hdc shell "kill -9 $(pidof appspawn)"
-```
-
-需要恢复默认行为时：
-
-```sh
-hdc shell param set persist.appspawn.preload true
-hdc shell "kill -9 $(pidof appspawn)"
-```
-
 重启后启动 server、转发端口，再 spawn 应用：
 
 ```sh
@@ -185,7 +169,6 @@ frida -H 127.0.0.1:37042 -l agent.js
 | `ERROR: Unknown options: "v8"` | 该选项是子项目级的：用 `-Dfrida-gum:v8=disabled` / `=enabled`。 |
 | 链接 agent 时报 `undefined symbol: std::__cxx11...` 或 `std::__n1...` | V8 被打开了；保持关闭。 |
 | `./envsetup.sh: No such file or directory` | 分支不对；请检出 `frida-hmos/17.32.2`。 |
-| 注入 `appspawn` 时报 `bootstrapper failed due to 'libc-unsupported'` | 之前的注入在 `appspawn` 里残留了 `frida-agent-*.so` 的 memfd 映射，导致 libc 探测失败。重启设备（`hdc shell reboot`）后再注入 `appspawn`。 |
 
 ## 已知问题
 

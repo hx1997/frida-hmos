@@ -154,24 +154,6 @@ hdc shell param set persist.sys.prefork.enable false
 hdc shell reboot
 ```
 
-On newer images (OHOS 7.0 and later), appspawn preloads shared libraries
-before forking a child. That leaves an extra whole-file mapping of the linker in
-the child, which the bootstrapper can mistake for the real `libc` and abort with
-`libc-unsupported`. Turn the preload off before spawning; appspawn picks the
-parameter up when it is restarted:
-
-```sh
-hdc shell param set persist.appspawn.preload false
-hdc shell "kill -9 $(pidof appspawn)"
-```
-
-To restore the default behaviour afterwards:
-
-```sh
-hdc shell param set persist.appspawn.preload true
-hdc shell "kill -9 $(pidof appspawn)"
-```
-
 After the reboot, start the server, forward the port, and spawn the app:
 
 ```sh
@@ -202,7 +184,6 @@ frida -H 127.0.0.1:37042 -l agent.js
 | `ERROR: Unknown options: "v8"` | The option is subproject-scoped: `-Dfrida-gum:v8=disabled` / `=enabled`. |
 | `undefined symbol: std::__cxx11...` or `std::__n1...` at agent link | V8 is enabled; keep it disabled. |
 | `./envsetup.sh: No such file or directory` | Wrong branch; check out `frida-hmos/17.32.2`. |
-| `bootstrapper failed due to 'libc-unsupported'; please file a bug` when attaching to `appspawn` | A previous injection left a `frida-agent-*.so` memfd mapping in `appspawn`, so libc detection fails. Reboot the device (`hdc shell reboot`) before injecting into `appspawn` again. |
 
 ## Known issues
 
